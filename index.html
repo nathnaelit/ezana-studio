@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ezana Labs Studio</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="claude:search" content="Private team workspace for an Amharic language AI company: invited people sign in with an email link and see only the work for their role, such as recording sentences, translating, checking translations, checking Ge'ez text or rating voices; the owner manages the team, reviews work and exports it. Dark top bar, white work area, yellow accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Noto+Sans+Ethiopic:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#111110;--mute:#5b5b57;--plane:#f1f1ee;--line:#dcdcd7;--night:#121211;--y:#ffe600;--g:#0f7a46;--r:#c62828;--a:#b26a00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--plane);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif}
+.et,.am{font-family:"Noto Sans Ethiopic","Hanken Grotesk",sans-serif}
+h1,h2,h3{letter-spacing:-.02em;line-height:1.15;margin:0 0 .5em}h1{font-size:30px}h2{font-size:22px}h3{font-size:18px}
+a{color:inherit}button,input,select,textarea{font:inherit}
+.w{max-width:1100px;margin:0 auto;padding:0 20px}
+header{background:var(--night);color:#f2f2ef}
+header .w{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:12px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;text-decoration:none}
+.logo i{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:#f2f2ef;color:#121211;font:800 18px "Noto Sans Ethiopic";font-style:normal}
+.logo small{font-weight:500;color:#a3a39c}
+nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+nav button{background:none;border:0;color:#b9b9b2;padding:8px 10px;border-radius:8px;cursor:pointer}
+nav button.on,nav button:hover{color:#fff;background:#262624}
+main{padding-block:28px 80px}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 18px;border-radius:999px;border:1px solid var(--ink);background:#fff;color:var(--ink);font-weight:600;cursor:pointer}
+.btn.p{background:var(--ink);color:#fff}.btn.y{background:var(--y);border-color:var(--y);color:#111}
+.btn.rec{background:var(--r);border-color:var(--r);color:#fff}.btn.ok{background:var(--g);border-color:var(--g);color:#fff}
+.btn:disabled{opacity:.4;cursor:not-allowed}.btn.sm{min-height:34px;padding:0 12px;font-size:14px}
+input,select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;min-height:44px}
+textarea{min-height:90px;resize:vertical}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+.mute{color:var(--mute)}.small{font-size:14px}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--plane);color:var(--mute)}
+.pill.ok{background:#e3f3ea;color:var(--g)}.pill.redo{background:#fdecea;color:var(--r)}.pill.new{background:#fff7cc;color:#6b5600}
+.bar{height:8px;background:var(--plane);border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--g)}
+.warn{background:#fff7cc;border:1px solid #f0dc6a;border-radius:12px;padding:12px 16px;margin-bottom:16px}
+.err{color:var(--r);font-weight:600}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.sentence{font-size:clamp(24px,3.4vw,34px);line-height:1.5;margin:18px 0}
+.en{font-size:19px}
+.meter{height:10px;border-radius:5px;background:var(--plane);overflow:hidden;margin:10px 0}.meter i{display:block;height:100%;width:0;background:var(--g);transition:width .05s}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.list{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.list div{display:flex;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
+.list div.cur{background:#fff7cc}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500;margin:6px 0}.chk input{width:20px;min-height:20px}
+.hidden{display:none!important}
+.center{max-width:440px;margin:8vh auto}
+:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><div class="w"><a class="logo" href="#"><i>ኢ</i>Ezana Labs <small>Studio</small></a><nav id="nav"></nav></div></header>
+<main class="w" id="app"><p class="mute">Loading…</p></main>
+<script>
+{
+const SB_URL='https://hlaypnbppzyxweyldpjc.supabase.co', SB_KEY='sb_publishable_J-iANlckgmpe3_9glJVJUA_ZNXQXh9t';
+const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,detectSessionInUrl:true,flowType:'pkce'}});
+const $=s=>document.querySelector(s), app=$('#app'), nav=$('#nav');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let S={user:null,me:null,sets:[],items:{},takes:{},answers:{},view:'home'};
+
+const KIND={
+ voice:{role:'voice',name:'Voice recording',icon:'🎙️',desc:'Read each sentence aloud for the Ezana voice.',maxSecs:25,rate:48000,
+   consent:'This is my own voice. I agree that Ezana Solutions LLC may use these recordings to train, test and sell the Ezana text-to-speech voice, as my signed voice agreement says.'},
+ read:{role:'reader',name:'Read sentences',icon:'📖',desc:'Read Amharic sentences aloud to teach Ezana speech recognition.',maxSecs:15,rate:16000,
+   consent:'I have signed the voice recording agreement (Form 4). Ezana Solutions may use these recordings to train and test speech-to-text software. My voice will not be used to create a synthetic voice.'},
+ translate:{role:'translator',name:'Translate',icon:'✍️',desc:'Translate English sentences into natural Amharic, in your own words.',
+   consent:'I translate every sentence myself. I do not use Google Translate, ChatGPT, Claude, Gemini or any other machine translation. Ezana Solutions owns the translations under my signed agreement.'},
+ pair:{role:'checker',name:'Check pairs',icon:'🔍',desc:'Does the Amharic say the same thing as the English?',consent:'I check each pair myself, without machine translation, under my signed agreement.'},
+ check:{role:'checker',name:'Check translations',icon:'✅',desc:'Check a teammate\'s translation and fix small mistakes.',consent:'I check each translation myself, without machine translation, under my signed agreement.'},
+ geez:{role:'geez',name:'Check Ge\'ez text',icon:'📜',desc:'Compare the typed Ge\'ez verse with the printed page and fix any letter.',consent:'I check each verse myself under my signed agreement.'},
+ listen:{role:'listener',name:'Rate voices',icon:'🎧',desc:'Listen to short clips and rate how natural they sound.',consent:'I rate each clip honestly and alone. My ratings are used only to measure voice quality.'}
+};
+const ROLES=['owner','voice','reader','translator','checker','geez','listener'];
+
+// ---------- auth ----------
+async function boot(){
+  const {data:{session}}=await sb.auth.getSession();
+  sb.auth.onAuthStateChange((ev,s)=>{ if(ev==='SIGNED_IN'&&!S.user){S.user=s.user;load()} if(ev==='SIGNED_OUT'){location.hash='';location.reload()} });
+  if(!session) return signIn();
+  S.user=session.user; load();
+}
+function signIn(msg=''){
+  nav.innerHTML='';
+  app.innerHTML=`<div class="center card"><h1>Sign in</h1><p class="mute">Ezana Labs Studio is for invited team members. Enter the email Ezana Solutions invited, and we'll send you a sign-in link.</p>
+  <label for="em">Email</label><input id="em" type="email" autocomplete="email" placeholder="you@example.com">
+  <div class="row" style="margin-top:14px"><button class="btn p" id="go">Email me a sign-in link</button></div>
+  <div id="codebox" class="hidden"><label for="code">Or type the 6-digit code from the email</label><input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><div class="row" style="margin-top:10px"><button class="btn" id="vc">Sign in with code</button></div></div>
+  <p id="msg" class="small">${esc(msg)}</p></div>`;
+  $('#go').onclick=async()=>{const email=$('#em').value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(email)) return $('#msg').textContent='Please enter a valid email.';
+    $('#go').disabled=true;$('#msg').textContent='Sending…';
+    const {error}=await sb.auth.signInWithOtp({email,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:true}});
+    $('#go').disabled=false;
+    if(error){$('#msg').innerHTML='<span class="err">'+(/invited|Database error/i.test(error.message)?'This email has not been invited. Ask Ezana Solutions to add you.':esc(error.message))+'</span>';return}
+    $('#msg').textContent='Check your email for the sign-in link. It can take a minute; look in spam too.';$('#codebox').classList.remove('hidden')};
+  $('#vc').onclick=async()=>{const {error}=await sb.auth.verifyOtp({email:$('#em').value.trim().toLowerCase(),token:$('#code').value.trim(),type:'email'});
+    if(error) $('#msg').innerHTML='<span class="err">'+esc(error.message)+'</span>'};
+}
+
+// ---------- data ----------
+async function load(){
+  const em=S.user.email.toLowerCase();
+  const {data:me}=await sb.from('members').select('*').eq('email',em).maybeSingle();
+  if(!me||!me.active){app.innerHTML=`<div class="center card"><h2>Not invited</h2><p>${esc(em)} is not on the Ezana Labs team list.</p><button class="btn" id="so">Sign out</button></div>`;$('#so').onclick=()=>sb.auth.signOut();return}
+  S.me=me; S.owner=me.roles.includes('owner');
+  const {data:asg}=await sb.from('assignments').select('set_name').eq('email',em);
+  S.sets=(asg||[]).map(a=>a.set_name);
+  S.items={};
+  for(const set of S.sets){
+    let all=[],from=0;
+    for(;;){const {data,error}=await sb.from('items').select('id,kind,set_name,sort,payload').eq('set_name',set).order('sort').range(from,from+999);
+      if(error||!data) break; all=all.concat(data); if(data.length<1000) break; from+=1000;}
+    S.items[set]=all;
+  }
+  await loadMine(); render();
+}
+async function loadMine(){
+  const em=S.user.email.toLowerCase();
+  const [t,a,c,r]=await Promise.all([sb.from('takes').select('*').eq('email',em),sb.from('answers').select('*').eq('email',em),
+    sb.from('consents').select('kind').eq('email',em),sb.from('rates').select('*')]);
+  S.takes=Object.fromEntries((t.data||[]).map(x=>[x.item_id,x]));S.answers=Object.fromEntries((a.data||[]).map(x=>[x.item_id,x]));
+  S.consents=new Set((c.data||[]).map(x=>x.kind));S.rates=Object.fromEntries((r.data||[]).map(x=>[x.kind,x]));
+}
+const doneOf=it=>it.kind==='voice'||it.kind==='read'?S.takes[it.id]:S.answers[it.id];
+function setStats(set){const its=S.items[set]||[];let d=0,ok=0,redo=0;for(const it of its){const x=doneOf(it);if(x){d++;if(x.status==='ok')ok++;if(x.status==='redo')redo++}}return{n:its.length,d,ok,redo,kind:its[0]?.kind}}
+
+// ---------- layout ----------
+function render(){
+  const tabs=[['home','My work']];
+  if(S.owner) tabs.push(['team','Team'],['sets','Work sets'],['review','Review'],['export','Export']);
+  nav.innerHTML=tabs.map(([k,l])=>`<button data-v="${k}" class="${S.view===k?'on':''}">${l}</button>`).join('')+`<button id="so" title="${esc(S.user.email)}">Sign out</button>`;
+  nav.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render()});$('#so').onclick=()=>sb.auth.signOut();
+  ({home,team,sets:setsView,review,export:exportView}[S.view]||home)();
+}
+function home(){
+  const me=S.me;
+  let h=`<h1>Selam, ${esc(me.full_name.split(' ')[0]||'')}</h1><p class="mute">${esc(me.code||'')} · ${me.roles.filter(r=>r!=='owner').map(r=>r[0].toUpperCase()+r.slice(1)).join(', ')||'Owner'}</p>`;
+  if(!me.paperwork_ok&&!S.owner) h+=`<div class="warn"><b>Your paperwork isn't on file yet.</b> You can look around, but work can't be saved until Ezana Solutions has your signed agreement and tax form. You'll be told when it's ready.</div>`;
+  if(!S.sets.length) h+=`<div class="card"><p>No work has been given to you yet. You'll see it here as soon as it is.</p></div>`;
+  h+='<div class="grid">';
+  let pay=0;
+  for(const set of S.sets){const s=setStats(set);if(!s.n)continue;const K=KIND[s.kind];
+    const rate=S.rates[s.kind]; if(rate&&me.pay_currency==='USD'&&rate.usd) pay+=s.ok*rate.usd;
+    h+=`<div class="card"><div class="row" style="justify-content:space-between"><h3>${K.icon} ${K.name}</h3><span class="pill">${esc(set)}</span></div>
+      <p class="mute small">${K.desc}</p><div class="bar"><i style="width:${(100*s.d/s.n).toFixed(1)}%"></i></div>
+      <p class="small">${s.d} of ${s.n} done · ${s.ok} accepted${s.redo?` · <b class="err">${s.redo} to redo</b>`:''}</p>
+      <button class="btn p" data-set="${esc(set)}">${s.d?'Continue':'Start'}</button></div>`}
+  h+='</div>';
+  if(pay>0) h+=`<div class="card"><h3>Estimated pay so far</h3><p class="mute small">For accepted work, at your agreed rates. Final amounts are confirmed by Ezana Solutions.</p><p style="font-size:28px;font-weight:700">$${pay.toFixed(2)}</p></div>`;
+  app.innerHTML=h; app.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>openSet(b.dataset.set));
+}
+
+// ---------- consent ----------
+async function ensureConsent(kind){
+  if(S.consents.has(kind)) return true;
+  return new Promise(res=>{const K=KIND[kind];
+    app.innerHTML=`<div class="card" style="max-width:640px"><h2>${K.icon} Before you start</h2><p>${esc(K.consent)}</p>
+    <label class="chk"><input type="checkbox" id="cagree"> I agree</label><div class="row" style="margin-top:12px"><button class="btn p" id="cgo" disabled>Continue</button><button class="btn" id="cback">Back</button></div></div>`;
+    $('#cagree').onchange=e=>$('#cgo').disabled=!e.target.checked;$('#cback').onclick=()=>{render();res(false)};
+    $('#cgo').onclick=async()=>{const {error}=await sb.from('consents').insert({email:S.me.email,kind,text:K.consent});
+      if(error&&!/duplicate/.test(error.message)){alert(error.message);return} S.consents.add(kind);res(true)}});
+}
+
+// ---------- work ----------
+async function openSet(set){
+  const its=S.items[set]; if(!its?.length) return; const kind=its[0].kind;
+  if(!(await ensureConsent(kind))) return;
+  let i=its.findIndex(it=>{const x=doneOf(it);return !x||x.status==='redo'}); if(i<0)i=0;
+  (kind==='voice'||kind==='read'?recorder:kind==='listen'?listener:textTask)(set,its,i);
+}
+function sideList(its,i){return `<div class="list" id="lst">${its.map((it,k)=>{const x=doneOf(it);const st=x?(x.skipped?'skipped':x.status):'';
+  return `<div data-k="${k}" class="${k===i?'cur':''}"><span>${k+1}. <span class="am">${esc((it.payload.text||it.payload.en||it.payload.ref||'').slice(0,46))}</span></span>${st?`<span class="pill ${st}">${st}</span>`:''}</div>`}).join('')}</div>`}
+function bindList(fn){const l=$('#lst');if(!l)return;l.querySelectorAll('[data-k]').forEach(d=>d.onclick=()=>fn(+d.dataset.k));const c=l.querySelector('.cur');if(c)c.scrollIntoView({block:'center'})}
+const canWork=()=>S.me.paperwork_ok||S.owner;
+
+// recorder ------------------------------------------------------------------------------------
+let mic=null;
+async function getMic(){if(mic)return mic;
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+  const ctx=new (window.AudioContext||window.webkitAudioContext)();const src=ctx.createMediaStreamSource(stream);
+  const proc=ctx.createScriptProcessor(4096,1,1);src.connect(proc);proc.connect(ctx.destination);
+  mic={ctx,proc,stream,rate:ctx.sampleRate,chunks:null,onlevel:null};
+  proc.onaudioprocess=e=>{const d=e.inputBuffer.getChannelData(0);if(mic.chunks)mic.chunks.push(new Float32Array(d));if(mic.onlevel){let m=0;for(let k=0;k<d.length;k+=8)m=Math.max(m,Math.abs(d[k]));mic.onlevel(m)}};
+  return mic}
+async function resample(x,from,to){if(from===to)return x;   // browser-grade resampling (with anti-alias filter)
+  const oc=new OfflineAudioContext(1,Math.ceil(x.length*to/from),to),b=oc.createBuffer(1,x.length,from);b.copyToChannel(x,0);
+  const src=oc.createBufferSource();src.buffer=b;src.connect(oc.destination);src.start();return (await oc.startRendering()).getChannelData(0)}
+function wav(x,rate){const b=new ArrayBuffer(44+x.length*2),v=new DataView(b);const w=(o,s)=>{for(let k=0;k<s.length;k++)v.setUint8(o+k,s.charCodeAt(k))};
+  w(0,'RIFF');v.setUint32(4,36+x.length*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,x.length*2,true);
+  for(let k=0;k<x.length;k++)v.setInt16(44+k*2,Math.max(-1,Math.min(1,x[k]))*32767,true);return new Blob([b],{type:'audio/wav'})}
+
+function recorder(set,its,i){
+  const K=KIND[its[0].kind];let recording=false,timer=null,last=null;
+  const draw=()=>{const it=its[i],x=S.takes[it.id];
+    app.innerHTML=`<div class="row" style="justify-content:space-between"><button class="btn sm" id="bk">← My work</button><span class="mute small">${K.name} · ${esc(set)}</span></div>
+    ${canWork()?'':'<div class="warn" style="margin-top:12px">Recording is locked until your paperwork is on file.</div>'}
+    <div class="card" style="margin-top:14px"><div class="mute small">Sentence ${i+1} of ${its.length} · ${esc(it.id.split(':').pop())}</div>
+    <div class="sentence am">${esc(it.payload.text)}</div>
+    ${x?.status==='redo'?`<div class="warn"><b>Please record this one again.</b> ${esc(x.review_note||'')}</div>`:''}
+    <div class="meter"><i id="lvl"></i></div>
+    <div class="row"><button class="btn" id="prev" ${i?'':'disabled'}>◀ Back</button><button class="btn rec" id="rec" ${canWork()&&x?.status!=='ok'?'':'disabled'}>● Record</button>
+    <button class="btn" id="play" ${x&&!x.skipped?'':'disabled'}>▶ Play</button><button class="btn p" id="next">Next ▶</button>
+    <button class="btn sm" id="skip" ${canWork()&&x?.status!=='ok'?'':'disabled'}>Can't read this one — skip</button></div>
+    <p class="small mute" id="st">${x?(x.skipped?'Skipped.':x.status==='ok'?'Accepted ✓':'Saved ✓ ('+(x.seconds||0).toFixed(1)+' s)'):'Not recorded yet. Press Record, read the sentence, then press Stop.'}</p></div>
+    <details class="card"><summary><b>Tips</b></summary><ul class="small"><li>Same quiet room, same microphone and same distance every session.</li><li>Leave half a second of silence before and after the sentence.</li><li>Read calmly and clearly, at your normal speed. Read numbers and names as written.</li><li>Stumbled or a noise happened? Press Record again: the new take replaces the old one.</li><li>A sentence with a typo or a word split in two? Skip it.</li></ul></details>
+    <div class="card"><h3>All sentences</h3>${sideList(its,i)}</div>`;
+    $('#bk').onclick=()=>{stopMic();render()};$('#prev').onclick=()=>{i--;draw()};$('#next').onclick=()=>{if(i<its.length-1){i++;draw()}else{stopMic();render()}};
+    bindList(k=>{i=k;draw()});
+    $('#play').onclick=async()=>{const {data,error}=await sb.storage.from('takes').download(x.path);if(error)return alert(error.message);new Audio(URL.createObjectURL(data)).play()};
+    $('#skip').onclick=()=>saveTake(it,null,true).then(()=>{if(i<its.length-1)i++;draw()});
+    $('#rec').onclick=async()=>{
+      if(!recording){try{const m=await getMic();if(m.ctx.state==='suspended')await m.ctx.resume();m.onlevel=v=>{const e=$('#lvl');if(e)e.style.width=Math.min(100,v*140)+'%'};
+        m.chunks=[];recording=true;$('#rec').textContent='■ Stop';$('#st').textContent='Recording… read the sentence now.';
+        timer=setTimeout(()=>$('#rec').click(),K.maxSecs*1000)}catch(e){$('#st').innerHTML='<span class="err">Microphone not available: '+esc(e.message)+'</span>'}return}
+      clearTimeout(timer);recording=false;const m=mic,ch=m.chunks;m.chunks=null;$('#rec').textContent='● Record';
+      let n=0;for(const c of ch)n+=c.length;const x2=new Float32Array(n);let o=0;for(const c of ch){x2.set(c,o);o+=c.length}
+      const secs=n/m.rate;let peak=0;for(let k=0;k<x2.length;k+=4)peak=Math.max(peak,Math.abs(x2[k]));
+      if(secs<0.8){$('#st').innerHTML='<span class="err">Too short. Try again.</span>';return}
+      if(peak<0.02){$('#st').innerHTML='<span class="err">Almost no sound was recorded. Check the microphone and try again.</span>';return}
+      const outRate=K.rate===48000?m.rate:K.rate,y=await resample(x2,m.rate,outRate),blob=wav(y,outRate);
+      $('#st').textContent='Saving…';$('#rec').disabled=true;
+      const ok=await saveTake(it,{blob,secs,peak,rate:outRate},false);
+      if(ok){if(peak>0.98)alert('That take was very loud and may be distorted. Consider recording it again a little further from the microphone.');if(i<its.length-1)i++;}
+      draw()};
+  };
+  draw();
+}
+function stopMic(){if(mic){mic.stream.getTracks().forEach(t=>t.stop());mic.ctx.close();mic=null}}
+async function saveTake(it,rec,skipped){
+  const path=`${S.user.id}/${it.set_name}/${it.id.split(':').pop()}.wav`;
+  if(rec){const {error}=await sb.storage.from('takes').upload(path,rec.blob,{upsert:true,contentType:'audio/wav'});
+    if(error){alert('Could not save the recording: '+error.message+'\nCheck your internet connection and try again.');return false}}
+  const row={item_id:it.id,email:S.me.email,path:rec?path:null,seconds:rec?.secs??null,peak:rec?.peak??null,sample_rate:rec?.rate??null,skipped,status:'new',updated_at:new Date().toISOString()};
+  const {data,error}=await sb.from('takes').upsert(row).select().single();
+  if(error){alert('Could not save: '+error.message);return false}S.takes[it.id]=data;return true}
+
+// text tasks: translate / pair / check / geez -------------------------------------------------
+function textTask(set,its,i){
+  const kind=its[0].kind,K=KIND[kind];
+  const draw=()=>{const it=its[i],p=it.payload,x=S.answers[it.id],v=x?.value||{};
+    let body='';
+    if(kind==='translate') body=`<div class="mute small">English</div><div class="en">${esc(p.en)}</div>${p.note?`<p class="small mute">${esc(p.note)}</p>`:''}
+      <label for="am">Your Amharic translation</label><textarea id="am" class="am" style="font-size:20px">${esc(v.am||'')}</textarea>
+      <label class="chk small"><input type="checkbox" id="tl"> Type with Latin letters (selam → ሰላም)</label>`;
+    else if(kind==='geez') body=`<div class="mute small">${esc(p.ref||'')}${p.page?' · printed page '+esc(p.page):''}</div>
+      ${p.img?`<p><a href="#" id="img">Open the page image</a></p>`:''}<div class="sentence et">${esc(p.text)}</div>`;
+    else body=`<div class="mute small">English</div><div class="en">${esc(p.en)}</div><div class="mute small" style="margin-top:12px">Amharic</div><div class="sentence am" style="font-size:24px">${esc(p.am)}</div>`;
+    const ask=kind!=='translate';
+    app.innerHTML=`<div class="row" style="justify-content:space-between"><button class="btn sm" id="bk">← My work</button><span class="mute small">${K.name} · ${esc(set)}</span></div>
+    ${canWork()?'':'<div class="warn" style="margin-top:12px">Saving is locked until your paperwork is on file.</div>'}
+    <div class="card" style="margin-top:14px"><div class="mute small">${i+1} of ${its.length}</div>${body}
+    ${x?.status==='redo'?`<div class="warn"><b>Please look at this one again.</b> ${esc(x.review_note||'')}</div>`:''}
+    ${ask?`<div class="row" style="margin-top:12px"><button class="btn ${v.verdict==='ok'?'ok':''}" data-vd="ok">✅ ${kind==='geez'?'Matches the page':'Same meaning'}</button>
+      <button class="btn ${v.verdict==='fix'?'y':''}" data-vd="fix">✏️ Small fix</button><button class="btn ${v.verdict==='bad'?'rec':''}" data-vd="bad">❌ ${kind==='geez'?'Wrong verse':'Different'}</button></div>
+      <div id="fixbox" class="${v.verdict==='fix'?'':'hidden'}"><label for="fx">Corrected ${kind==='geez'?'Ge\'ez':'Amharic'}</label><textarea id="fx" class="am" style="font-size:20px">${esc(v.fix||(kind==='geez'?p.text:p.am)||'')}</textarea></div>`:''}
+    <label for="nt">Note (optional)</label><input id="nt" value="${esc(v.note||'')}">
+    <div class="row" style="margin-top:14px"><button class="btn" id="prev" ${i?'':'disabled'}>◀ Back</button><button class="btn p" id="save" ${canWork()&&x?.status!=='ok'?'':'disabled'}>Save & next ▶</button><span class="small mute" id="st">${x?(x.status==='ok'?'Accepted ✓':'Saved ✓'):''}</span></div></div>
+    <div class="card"><h3>All items</h3>${sideList(its,i)}</div>`;
+    let verdict=v.verdict||null;
+    $('#bk').onclick=()=>render();$('#prev').onclick=()=>{i--;draw()};bindList(k=>{i=k;draw()});
+    app.querySelectorAll('[data-vd]').forEach(b=>b.onclick=()=>{verdict=b.dataset.vd;app.querySelectorAll('[data-vd]').forEach(c=>c.classList.remove('ok','y','rec'));
+      b.classList.add(verdict==='ok'?'ok':verdict==='fix'?'y':'rec');$('#fixbox').classList.toggle('hidden',verdict!=='fix')});
+    if($('#img'))$('#img').onclick=async e=>{e.preventDefault();const {data}=await sb.storage.from('clips').createSignedUrl(p.img,600);if(data)window.open(data.signedUrl,'_blank')};
+    if($('#tl')){let raw='';const ta=$('#am');$('#tl').onchange=e=>{if(e.target.checked){raw='';ta.dataset.base=ta.value}};
+      ta.addEventListener('keydown',e=>{if(!$('#tl').checked||e.ctrlKey||e.metaKey)return;
+        if(e.key.length===1&&/[a-zA-Z']/.test(e.key)){e.preventDefault();raw+=e.key}else if(e.key==='Backspace'&&raw){e.preventDefault();raw=raw.slice(0,-1)}
+        else if(e.key===' '||e.key==='Enter'||/[.,?!]/.test(e.key)){ta.dataset.base=ta.value;raw='';return}else return;
+        ta.value=(ta.dataset.base||'')+geez(raw)})}
+    $('#save').onclick=async()=>{let value;
+      if(kind==='translate'){const am=$('#am').value.trim();if(!am)return $('#st').innerHTML='<span class="err">Type the translation first.</span>';
+        if(/[a-zA-Z]{4,}/.test(am.replace(/COVID|CDC|[A-Z]{2,}/g,'')))if(!confirm('The translation has Latin letters in it. Save anyway?'))return;value={am}}
+      else{if(!verdict)return $('#st').innerHTML='<span class="err">Choose one of the buttons first.</span>';value={verdict};if(verdict==='fix')value.fix=$('#fx').value.trim()}
+      const note=$('#nt').value.trim();if(note)value.note=note;
+      const {data,error}=await sb.from('answers').upsert({item_id:it.id,email:S.me.email,value,status:'new',updated_at:new Date().toISOString()}).select().single();
+      if(error)return $('#st').innerHTML='<span class="err">'+esc(error.message)+'</span>';S.answers[it.id]=data;if(i<its.length-1)i++;draw()};
+  };draw();
+}
+
+// listening ------------------------------------------------------------------------------------
+function listener(set,its,i){
+  const draw=()=>{const it=its[i],x=S.answers[it.id],v=x?.value||{};
+    app.innerHTML=`<div class="row" style="justify-content:space-between"><button class="btn sm" id="bk">← My work</button><span class="mute small">Rate voices · ${esc(set)}</span></div>
+    <div class="card" style="margin-top:14px"><div class="mute small">Clip ${i+1} of ${its.length}</div>
+    ${it.payload.text?`<div class="sentence am" style="font-size:22px">${esc(it.payload.text)}</div>`:''}
+    <button class="btn p" id="pl">▶ Play clip</button>
+    <label>How natural does it sound?</label><div class="row">${[1,2,3,4,5].map(n=>`<button class="btn ${v.score===n?'y':''}" data-sc="${n}">${n}</button>`).join('')}</div>
+    <p class="small mute">1 = clearly a machine, hard to listen to · 5 = sounds like a real person</p>
+    <label>Was every word said correctly?</label><div class="row"><button class="btn ${v.words==='yes'?'ok':''}" data-w="yes">Yes</button><button class="btn ${v.words==='no'?'rec':''}" data-w="no">No</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn" id="prev" ${i?'':'disabled'}>◀ Back</button><button class="btn p" id="save" ${canWork()?'':'disabled'}>Save & next ▶</button><span id="st" class="small"></span></div></div>`;
+    let sc=v.score||null,w=v.words||null;
+    $('#bk').onclick=()=>render();$('#prev').onclick=()=>{i--;draw()};
+    $('#pl').onclick=async()=>{const {data,error}=await sb.storage.from('clips').createSignedUrl(it.payload.clip,600);if(error)return alert(error.message);new Audio(data.signedUrl).play()};
+    app.querySelectorAll('[data-sc]').forEach(b=>b.onclick=()=>{sc=+b.dataset.sc;app.querySelectorAll('[data-sc]').forEach(c=>c.classList.remove('y'));b.classList.add('y')});
+    app.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{w=b.dataset.w;app.querySelectorAll('[data-w]').forEach(c=>c.classList.remove('ok','rec'));b.classList.add(w==='yes'?'ok':'rec')});
+    $('#save').onclick=async()=>{if(!sc||!w)return $('#st').innerHTML='<span class="err">Answer both questions.</span>';
+      const {data,error}=await sb.from('answers').upsert({item_id:it.id,email:S.me.email,value:{score:sc,words:w},status:'new',updated_at:new Date().toISOString()}).select().single();
+      if(error)return $('#st').innerHTML='<span class="err">'+esc(error.message)+'</span>';S.answers[it.id]=data;if(i<its.length-1){i++;draw()}else render()};
+  };draw();
+}
+
+// Latin -> Ge'ez (same rules as GeezType and the Ezana Labs demo)
+const C={h:0x1200,l:0x1208,H:0x1210,m:0x1218,r:0x1228,s:0x1230,sh:0x1238,q:0x1240,b:0x1260,v:0x1268,t:0x1270,ch:0x1278,n:0x1290,ny:0x1298,k:0x12A8,w:0x12C8,z:0x12D8,zh:0x12E0,y:0x12E8,d:0x12F0,j:0x1300,g:0x1308,T:0x1320,C:0x1328,P:0x1330,ts:0x1338,f:0x1348,p:0x1350};
+const V=[["ie",4],["e",0],["u",1],["i",2],["a",3],["o",6]],AV={ie:0x12A4,e:0x12A5,u:0x12A1,i:0x12A2,a:0x12A0,o:0x12A6};
+function geez(s){let o="",i=0;while(i<s.length){let c=null,cl=0;for(const L of[2,1]){const x=s.substr(i,L);if(C[x]!==undefined){c=C[x];cl=L;break}}
+  if(c===null&&C[s[i].toLowerCase()]!==undefined&&!/[HTCP]/.test(s[i])){c=C[s[i].toLowerCase()];cl=1}
+  if(c!==null){i+=cl;let v=5;for(const[vs,n]of V){if(s.substr(i,vs.length).toLowerCase()===vs){v=n;i+=vs.length;break}}o+=String.fromCodePoint(c+v);continue}
+  let hit=false;for(const vs of["ie","e","u","i","a","o"]){if(s.substr(i,vs.length).toLowerCase()===vs){o+=String.fromCodePoint(AV[vs]);i+=vs.length;hit=true;break}}if(!hit)i++}return o}
+
+// ---------- owner: team ----------
+async function team(){
+  const [{data:ms},{data:as},{data:sets}]=await Promise.all([sb.from('members').select('*').order('created_at'),sb.from('assignments').select('*'),sb.from('items').select('set_name,kind')]);
+  const setNames=[...new Set((sets||[]).map(s=>s.set_name))].sort();
+  const asg=e=>(as||[]).filter(a=>a.email===e).map(a=>a.set_name);
+  app.innerHTML=`<h1>Team</h1><p class="mute">Only people on this list can sign in. Ticking <b>Paperwork on file</b> unlocks paid work. Store only names, emails and codes here: never ID, tax or bank numbers.</p>
+  <div class="card"><h3>Add a person</h3><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
+   <div><label for="ne">Email</label><input id="ne" type="email"></div><div><label for="nn">Full name</label><input id="nn"></div>
+   <div><label for="nc">Code</label><input id="nc" placeholder="C-003"></div><div><label for="ncur">Paid in</label><select id="ncur"><option>USD</option><option>ETB</option></select></div></div>
+   <label>Roles</label><div class="row">${ROLES.filter(r=>r!=='owner').map(r=>`<label class="chk"><input type="checkbox" class="nr" value="${r}">${r}</label>`).join('')}</div>
+   <div class="row" style="margin-top:10px"><button class="btn p" id="add">Add to team</button><span id="am2" class="small"></span></div></div>
+  <div class="card" style="overflow:auto"><table><thead><tr><th>Person</th><th>Roles</th><th>Work sets</th><th>Paperwork</th><th>Active</th></tr></thead><tbody>
+  ${(ms||[]).map(m=>`<tr data-e="${esc(m.email)}"><td><b>${esc(m.full_name)}</b><br><span class="small mute">${esc(m.email)} · ${esc(m.code||'')} · ${m.pay_currency}${m.user_id?' · signed in ✓':''}</span></td>
+   <td>${ROLES.map(r=>`<label class="chk small"><input type="checkbox" class="mr" value="${r}" ${m.roles.includes(r)?'checked':''} ${r==='owner'?'disabled':''}>${r}</label>`).join('')}</td>
+   <td>${setNames.map(s=>`<label class="chk small"><input type="checkbox" class="ms" value="${esc(s)}" ${asg(m.email).includes(s)?'checked':''}>${esc(s)}</label>`).join('')||'<span class="mute small">No work sets yet</span>'}</td>
+   <td><label class="chk"><input type="checkbox" class="mp" ${m.paperwork_ok?'checked':''} ${m.roles.includes('owner')?'disabled':''}> on file</label></td>
+   <td><input type="checkbox" class="ma" ${m.active?'checked':''} ${m.roles.includes('owner')?'disabled':''} style="width:20px;min-height:20px"></td></tr>`).join('')}</tbody></table></div>`;
+  $('#add').onclick=async()=>{const email=$('#ne').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(email))return $('#am2').innerHTML='<span class="err">Enter an email.</span>';
+    const roles=[...app.querySelectorAll('.nr:checked')].map(c=>c.value);
+    const {error}=await sb.from('members').insert({email,full_name:$('#nn').value.trim(),code:$('#nc').value.trim()||null,roles,pay_currency:$('#ncur').value});
+    if(error)return $('#am2').innerHTML='<span class="err">'+esc(error.message)+'</span>';team()};
+  app.querySelectorAll('tr[data-e]').forEach(tr=>{const e=tr.dataset.e;
+    tr.querySelectorAll('.mr').forEach(c=>c.onchange=async()=>{const roles=[...tr.querySelectorAll('.mr:checked')].map(x=>x.value);await sb.from('members').update({roles}).eq('email',e)});
+    tr.querySelector('.mp').onchange=async ev=>{if(ev.target.checked&&!confirm('Confirm: the signed agreement AND the tax form for this person are filed in legal/?')){ev.target.checked=false;return}await sb.from('members').update({paperwork_ok:ev.target.checked}).eq('email',e)};
+    tr.querySelector('.ma').onchange=async ev=>{await sb.from('members').update({active:ev.target.checked}).eq('email',e)};
+    tr.querySelectorAll('.ms').forEach(c=>c.onchange=async()=>{if(c.checked)await sb.from('assignments').insert({email:e,set_name:c.value});else await sb.from('assignments').delete().eq('email',e).eq('set_name',c.value)})});
+}
+
+// ---------- owner: work sets ----------
+async function setsView(){
+  const {data}=await sb.from('items').select('set_name,kind,source');const by={};
+  for(const r of data||[]){by[r.set_name]=by[r.set_name]||{kind:r.kind,n:0,source:r.source};by[r.set_name].n++}
+  app.innerHTML=`<h1>Work sets</h1><div class="card" style="overflow:auto"><table><thead><tr><th>Set</th><th>Kind</th><th>Items</th><th>Source / licence</th></tr></thead><tbody>
+   ${Object.entries(by).map(([s,v])=>`<tr><td><b>${esc(s)}</b></td><td>${KIND[v.kind]?.name||v.kind}</td><td>${v.n}</td><td class="small">${esc(v.source)}</td></tr>`).join('')||'<tr><td colspan=4 class="mute">No work sets yet.</td></tr>'}</tbody></table></div>
+  <div class="card"><h3>Add a work set</h3><p class="small mute">Upload a .json file: <code>{"set_name":"…","kind":"voice|read|translate|pair|check|geez|listen","source":"licence note","items":[{"id":"V0001","text":"…"}, …]}</code>.
+  Items keep their ids; uploading the same set again updates it. Only text we have the right to use goes in (check LEDGER.csv first).</p>
+  <input type="file" id="jf" accept=".json,application/json"><p id="im" class="small"></p></div>`;
+  $('#jf').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());
+    if(!j.set_name||!KIND[j.kind]||!Array.isArray(j.items))throw new Error('Needs set_name, a valid kind and an items list.');
+    const rows=j.items.map((it,k)=>{const {id,...payload}=it;return{id:j.set_name+':'+(id||String(k+1).padStart(4,'0')),kind:j.kind,set_name:j.set_name,sort:k,payload,source:j.source||''}});
+    for(let k=0;k<rows.length;k+=500){$('#im').textContent=`Uploading ${Math.min(k+500,rows.length)} of ${rows.length}…`;const {error}=await sb.from('items').upsert(rows.slice(k,k+500));if(error)throw error}
+    $('#im').textContent=`Added ${rows.length} items to ${j.set_name}. Assign it to people on the Team page.`;setTimeout(setsView,1500)}catch(err){$('#im').innerHTML='<span class="err">'+esc(err.message)+'</span>'}};
+}
+
+// ---------- owner: review ----------
+async function review(){
+  const [{data:ms},{data:sets}]=await Promise.all([sb.from('members').select('email,full_name,code'),sb.from('items').select('set_name')]);
+  const setNames=[...new Set((sets||[]).map(s=>s.set_name))].sort();
+  app.innerHTML=`<h1>Review</h1><div class="card row"><div style="flex:1"><label for="rs">Work set</label><select id="rs">${setNames.map(s=>`<option>${esc(s)}</option>`).join('')}</select></div>
+   <div style="flex:1"><label for="rm">Person</label><select id="rm">${(ms||[]).map(m=>`<option value="${esc(m.email)}">${esc(m.full_name||m.email)} ${esc(m.code||'')}</option>`).join('')}</select></div>
+   <div style="flex:1"><label for="rf">Show</label><select id="rf"><option value="new">Waiting for review</option><option value="all">Everything</option><option value="redo">Sent back</option><option value="ok">Accepted</option></select></div>
+   <div><label>&nbsp;</label><button class="btn p" id="rgo">Show</button></div></div><div id="rl"></div>`;
+  $('#rgo').onclick=async()=>{const set=$('#rs').value,em=$('#rm').value,f=$('#rf').value;
+    const {data:its}=await sb.from('items').select('id,kind,payload').eq('set_name',set).order('sort');if(!its?.length)return;
+    const rec=its[0].kind==='voice'||its[0].kind==='read',tbl=rec?'takes':'answers';
+    const {data:rows}=await sb.from(tbl).select('*').eq('email',em).like('item_id',set+':%');
+    const by=Object.fromEntries((rows||[]).map(r=>[r.item_id,r]));
+    const list=its.filter(it=>by[it.id]&&(f==='all'||by[it.id].status===f));
+    $('#rl').innerHTML=`<div class="card"><div class="row" style="justify-content:space-between"><b>${list.length} items</b>${f==='new'&&list.length?'<button class="btn ok sm" id="allok">Accept all shown</button>':''}</div>
+     <table><tbody>${list.map(it=>{const r=by[it.id],p=it.payload;return `<tr data-id="${esc(it.id)}"><td style="width:46%"><span class="am">${esc(p.text||p.en||p.ref)}</span>${p.am&&!rec?`<br><span class="am mute">${esc(p.am)}</span>`:''}</td>
+      <td>${rec?(r.skipped?'<span class="pill">skipped</span>':`<button class="btn sm" data-pl="${esc(r.path)}">▶</button> <span class="small mute">${(r.seconds||0).toFixed(1)} s · peak ${(r.peak||0).toFixed(2)}</span>`):`<span class="am">${esc(JSON.stringify(r.value))}</span>`}</td>
+      <td><span class="pill ${r.status}">${r.status}</span></td><td><button class="btn ok sm" data-st="ok">OK</button> <button class="btn sm" data-st="redo">Redo</button></td></tr>`}).join('')}</tbody></table></div>`;
+    $('#rl').querySelectorAll('[data-pl]').forEach(b=>b.onclick=async()=>{const {data}=await sb.storage.from('takes').download(b.dataset.pl);if(data)new Audio(URL.createObjectURL(data)).play()});
+    $('#rl').querySelectorAll('tr[data-id]').forEach(tr=>tr.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{const st=b.dataset.st;let note='';
+      if(st==='redo'){note=prompt('What should they fix? (shown to them)')||'';}
+      const {error}=await sb.from(tbl).update({status:st,review_note:note}).eq('item_id',tr.dataset.id).eq('email',em);if(error)return alert(error.message);
+      tr.querySelector('.pill').className='pill '+st;tr.querySelector('.pill').textContent=st}));
+    if($('#allok'))$('#allok').onclick=async()=>{if(!confirm('Accept all '+list.length+' shown items?'))return;
+      const {error}=await sb.from(tbl).update({status:'ok'}).eq('email',em).eq('status','new').like('item_id',set+':%');if(error)return alert(error.message);$('#rgo').click()};
+  };
+}
+
+// ---------- owner: export ----------
+function crc32(buf){let c,crc=0xFFFFFFFF;for(let n=0;n<buf.length;n++){c=(crc^buf[n])&0xFF;for(let k=0;k<8;k++)c=c&1?(c>>>1)^0xEDB88320:c>>>1;crc=(crc>>>8)^c}return(crc^0xFFFFFFFF)>>>0}
+function makeZip(files){const enc=new TextEncoder(),parts=[],central=[];let off=0;
+  for(const f of files){const name=enc.encode(f.name),data=f.data,crc=crc32(data);
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint32(14,crc,true);h.setUint32(18,data.length,true);h.setUint32(22,data.length,true);h.setUint16(26,name.length,true);
+    parts.push(new Uint8Array(h.buffer),name,data);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint32(16,crc,true);c.setUint32(20,data.length,true);c.setUint32(24,data.length,true);c.setUint16(28,name.length,true);c.setUint32(42,off,true);
+    central.push(new Uint8Array(c.buffer),name);off+=30+name.length+data.length}
+  const cs=central.reduce((a,b)=>a+b.length,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cs,true);e.setUint32(16,off,true);
+  return new Blob([...parts,...central,new Uint8Array(e.buffer)],{type:'application/zip'})}
+async function exportView(){
+  const [{data:ms},{data:sets}]=await Promise.all([sb.from('members').select('email,full_name,code'),sb.from('items').select('set_name')]);
+  const setNames=[...new Set((sets||[]).map(s=>s.set_name))].sort();
+  app.innerHTML=`<h1>Export</h1><p class="mute">Recordings download as a .zip in the same layout as the old recorder pages, so the training scripts read them directly (engine/tts/prepare_data.py, ingest.py).</p>
+  <div class="card row"><div style="flex:1"><label for="xs">Work set</label><select id="xs">${setNames.map(s=>`<option>${esc(s)}</option>`).join('')}</select></div>
+   <div style="flex:1"><label for="xm">Person</label><select id="xm">${(ms||[]).map(m=>`<option value="${esc(m.email)}" data-c="${esc(m.code||'')}">${esc(m.full_name||m.email)} ${esc(m.code||'')}</option>`).join('')}</select></div>
+   <div style="flex:1"><label for="xf">Which</label><select id="xf"><option value="ok">Accepted only</option><option value="all">Everything not sent back</option></select></div>
+   <div><label>&nbsp;</label><button class="btn p" id="xgo">Download</button></div></div><p id="xp" class="small"></p>`;
+  $('#xgo').onclick=async()=>{const set=$('#xs').value,em=$('#xm').value,code=$('#xm').selectedOptions[0].dataset.c||'X',f=$('#xf').value;
+    const {data:its}=await sb.from('items').select('id,kind,payload,source').eq('set_name',set).order('sort');if(!its?.length)return;
+    const rec=its[0].kind==='voice'||its[0].kind==='read',enc=new TextEncoder();
+    const {data:rows}=await sb.from(rec?'takes':'answers').select('*').eq('email',em).like('item_id',set+':%');
+    const by=Object.fromEntries((rows||[]).filter(r=>f==='ok'?r.status==='ok':r.status!=='redo'&&r.status!=='rejected').map(r=>[r.item_id,r]));
+    const files=[];
+    if(rec){const lines=['speaker_code,sentence_id,sentence,file,seconds,peak,recorded_at,skipped'];let k=0;
+      for(const it of its){const r=by[it.id];if(!r)continue;const sid=it.id.split(':').pop();let fn='';
+        if(!r.skipped&&r.path){$('#xp').textContent=`Downloading ${++k}…`;const {data,error}=await sb.storage.from('takes').download(r.path);if(error){$('#xp').textContent='Error: '+error.message;return}
+          fn='audio/'+sid+'.wav';files.push({name:fn,data:new Uint8Array(await data.arrayBuffer())})}
+        lines.push([code,sid,'"'+String(it.payload.text).replace(/"/g,'""')+'"',fn,(r.seconds||0).toFixed(2),(r.peak||0).toFixed(3),r.updated_at,r.skipped?'yes':''].join(','))}
+      files.unshift({name:'metadata.csv',data:enc.encode(lines.join('\n')+'\n')});
+      const {data:cs}=await sb.from('consents').select('*').eq('email',em);files.unshift({name:'consent.txt',data:enc.encode((cs||[]).map(c=>`${c.kind} ${c.at}\n${c.text}\n`).join('\n'))});}
+    else files.push({name:set+'_'+code+'.jsonl',data:enc.encode(its.filter(it=>by[it.id]).map(it=>JSON.stringify({id:it.id,...it.payload,answer:by[it.id].value,status:by[it.id].status,by:code,source:it.source})).join('\n')+'\n')});
+    const a=document.createElement('a');a.href=URL.createObjectURL(makeZip(files));a.download=`ezana_${set}_${code}.zip`;a.click();$('#xp').textContent=`Done: ${files.length} files.`};
+}
+
+boot();
+}
+</script>
+</body>
+</html>
