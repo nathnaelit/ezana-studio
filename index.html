@@ -44,7 +44,7 @@ label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .sentence{font-size:clamp(24px,3.4vw,34px);line-height:1.5;margin:18px 0}
 .en{font-size:19px}
-.meter{height:10px;border-radius:5px;background:var(--plane);overflow:hidden;margin:10px 0}.meter i{display:block;height:100%;width:0;background:var(--g);transition:width .05s}
+.meter{height:12px;border-radius:6px;background:linear-gradient(90deg,var(--plane) 0 42%,var(--y) 42% 43%,var(--plane) 43%);overflow:hidden;margin:10px 0;position:relative}.meter i{display:block;height:100%;width:0;background:var(--g);transition:width .05s}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
 .list{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:12px}
 .list div{display:flex;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-size:14px}
@@ -205,7 +205,7 @@ function recorder(set,its,i){
     <div class="card" style="margin-top:14px"><div class="mute small">Sentence ${i+1} of ${its.length} · ${esc(it.id.split(':').pop())}</div>
     <div class="sentence am">${esc(it.payload.text)}</div>
     ${x?.status==='redo'?`<div class="warn"><b>Please record this one again.</b> ${esc(x.review_note||'')}</div>`:''}
-    <div class="meter"><i id="lvl"></i></div>
+    <div class="meter" title="Aim for the green bar to reach the yellow mark when you speak"><i id="lvl"></i></div><div class="small mute" style="margin-top:-6px">Speak at your normal volume: the bar should reach past the <b style="background:var(--y);padding:0 4px">yellow</b> mark.</div>
     <div class="row"><button class="btn" id="prev" ${i?'':'disabled'}>◀ Back</button><button class="btn rec" id="rec" ${canWork()&&x?.status!=='ok'?'':'disabled'}>● Record</button>
     <button class="btn" id="play" ${x&&!x.skipped?'':'disabled'}>▶ Play</button><button class="btn p" id="next">Next ▶</button>
     <button class="btn sm" id="skip" ${canWork()&&x?.status!=='ok'?'':'disabled'}>Can't read this one — skip</button></div>
@@ -217,7 +217,7 @@ function recorder(set,its,i){
     $('#play').onclick=async()=>{const {data,error}=await sb.storage.from('takes').download(x.path);if(error)return alert(error.message);new Audio(URL.createObjectURL(data)).play()};
     $('#skip').onclick=()=>saveTake(it,null,true).then(()=>{if(i<its.length-1)i++;draw()});
     $('#rec').onclick=async()=>{
-      if(!recording){try{const m=await getMic();if(m.ctx.state==='suspended')await m.ctx.resume();m.onlevel=v=>{const e=$('#lvl');if(e)e.style.width=Math.min(100,v*140)+'%'};
+      if(!recording){try{const m=await getMic();if(m.ctx.state==='suspended')await m.ctx.resume();m.onlevel=v=>{const e=$('#lvl');if(e){e.style.width=Math.min(100,v*140)+'%';e.style.opacity=.85}};
         m.chunks=[];recording=true;$('#rec').textContent='■ Stop';$('#st').textContent='Recording… read the sentence now.';
         timer=setTimeout(()=>$('#rec').click(),K.maxSecs*1000)}catch(e){$('#st').innerHTML='<span class="err">Microphone not available: '+esc(e.message)+'</span>'}return}
       clearTimeout(timer);recording=false;const m=mic,ch=m.chunks;m.chunks=null;$('#rec').textContent='● Record';
@@ -225,6 +225,7 @@ function recorder(set,its,i){
       const secs=n/m.rate;let peak=0;for(let k=0;k<x2.length;k+=4)peak=Math.max(peak,Math.abs(x2[k]));
       if(secs<0.8){$('#st').innerHTML='<span class="err">Too short. Try again.</span>';return}
       if(peak<0.02){$('#st').innerHTML='<span class="err">Almost no sound was recorded. Check the microphone and try again.</span>';return}
+      if(peak<0.12&&!confirm('This take is very quiet (loudest point '+Math.round(peak*100)+'% of full volume; aim for 30–70%).\n\nTo fix: move closer to the microphone (a hand-width to 20 cm), or raise the input volume (Mac: System Settings → Sound → Input → Input volume about 75%).\n\nPress Cancel to record again, or OK to keep this take anyway.')){$('#st').innerHTML='<span class="err">Not saved. Adjust the volume and record again.</span>';return}
       const outRate=K.rate===48000?m.rate:K.rate,y=await resample(x2,m.rate,outRate),blob=wav(y,outRate);
       $('#st').textContent='Saving…';$('#rec').disabled=true;
       const ok=await saveTake(it,{blob,secs,peak,rate:outRate},false);
