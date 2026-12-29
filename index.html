@@ -119,7 +119,8 @@ async function load(){
       if(error||!data) break; all=all.concat(data); if(data.length<1000) break; from+=1000;}
     S.items[set]=all;
   }
-  await loadMine(); render(); uploader();
+  await loadMine(); if(S.owner){const {count}=await sb.from('orders').select('id',{count:'exact',head:true}).eq('status','new');S.newOrders=count||0}
+  render(); uploader();
 }
 async function loadMine(){
   const em=S.user.email.toLowerCase();
@@ -134,10 +135,10 @@ function setStats(set){const its=S.items[set]||[];let d=0,ok=0,redo=0;for(const 
 // ---------- layout ----------
 function render(){
   const tabs=[['home','My work']];
-  if(S.owner) tabs.push(['team','Team'],['sets','Work sets'],['review','Review'],['export','Export']);
+  if(S.owner) tabs.push(['orders','Orders'+(S.newOrders?` (${S.newOrders})`:'')],['team','Team'],['sets','Work sets'],['review','Review'],['export','Export']);
   nav.innerHTML=tabs.map(([k,l])=>`<button data-v="${k}" class="${S.view===k?'on':''}">${l}</button>`).join('')+`<span id="upq"></span><button id="so" title="${esc(S.user.email)}">Sign out</button>`;
   nav.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render()});$('#so').onclick=()=>sb.auth.signOut();
-  badge();({home,team,sets:setsView,review,export:exportView}[S.view]||home)();
+  badge();({home,orders:ordersView,team,sets:setsView,review,export:exportView}[S.view]||home)();
 }
 function home(){
   const me=S.me;
@@ -456,6 +457,58 @@ async function exportView(){
       const {data:cs}=await sb.from('consents').select('*').eq('email',em);files.unshift({name:'consent.txt',data:enc.encode((cs||[]).map(c=>`${c.kind} ${c.at}\n${c.text}\n`).join('\n'))});}
     else files.push({name:set+'_'+code+'.jsonl',data:enc.encode(its.filter(it=>by[it.id]).map(it=>JSON.stringify({id:it.id,...it.payload,answer:by[it.id].value,status:by[it.id].status,by:code,source:it.source})).join('\n')+'\n')});
     const a=document.createElement('a');a.href=URL.createObjectURL(makeZip(files));a.download=`ezana_${set}_${code}.zip`;a.click();$('#xp').textContent=`Done: ${files.length} files.`};
+}
+
+// ---------- customer orders (owner only; from getezana.com) ----------
+const OST=['new','quoted','paid','in progress','delivered','cancelled'];
+const usd=n=>n==null||n===''?'':'$'+(+n).toFixed(+n%1?2:0);
+async function ordersView(){
+  const f=S.ofilter||'open';
+  let q=sb.from('orders').select('*').order('created_at',{ascending:false}).limit(200);
+  if(f==='open') q=q.not('status','in','("delivered","cancelled")'); else if(f!=='all') q=q.eq('status',f);
+  const {data,error}=await q;
+  if(error){app.innerHTML=`<div class="warn">${esc(error.message)}</div>`;return}
+  S.newOrders=(data||[]).filter(o=>o.status==='new').length; badge();
+  app.innerHTML=`<h1>Orders</h1><p class="mute">Translation orders from getezana.com. Only you can see these. Customer documents are never used for training.</p>
+  <div class="row" style="margin-bottom:12px"><label for="of" style="margin:0">Show</label><select id="of" style="width:auto">${['open','all',...OST].map(x=>`<option ${x===f?'selected':''}>${x}</option>`).join('')}</select>
+  <span class="mute small">${(data||[]).length} order(s)</span></div>
+  ${(data||[]).map(orderCard).join('')||'<div class="card"><p>No orders here yet.</p></div>'}`;
+  $('#of').onchange=e=>{S.ofilter=e.target.value;ordersView()};
+  app.querySelectorAll('[data-oid]').forEach(el=>wireOrder(el,(data||[]).find(o=>o.id===el.dataset.oid)));
+}
+function orderCard(o){
+  const code=o.id.slice(0,8).toUpperCase(),files=o.files||[];
+  const row=(k,v)=>v?`<div><span class="mute small">${k}</span><br>${esc(String(v))}</div>`:'';
+  return `<div class="card" data-oid="${o.id}" style="border-left:6px solid ${o.status==='new'?'#e0a800':o.status==='delivered'?'#1f7a4d':'#cbd5d0'}">
+  <div class="row" style="justify-content:space-between"><h3 style="margin:0">#${code} · ${esc(o.name)}</h3><span class="pill">${esc(o.status)}</span></div>
+  <p class="small mute">${new Date(o.created_at).toLocaleString()} · <a href="mailto:${esc(o.email)}">${esc(o.email)}</a>${o.phone?' · '+esc(o.phone):''}</p>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+   ${row('Service',o.service)}${row('Direction',o.direction)}${row('Used for',o.used_for)}${row('Pages / words',o.qty)}${row('Needed by',o.needed_by)}${row('Rush',o.rush?'Yes':'')}${row('Website estimate',usd(o.estimate))}</div>
+  ${row('Documents',o.docs)}${row('Customer note',o.note)}
+  <div style="margin-top:10px"><b class="small">Files</b> ${o.files_deleted_at?`<span class="mute small">deleted ${new Date(o.files_deleted_at).toLocaleDateString()}</span>`:
+    files.length?files.map((p,i)=>`<button class="btn" data-open="${esc(p)}">Open ${i+1}: ${esc(p.split('/').pop().replace(/^\d+-/,''))}</button>`).join(' '):'<span class="mute small">none uploaded</span>'}</div>
+  <div class="row" style="margin-top:12px;align-items:flex-end">
+   <div><label>Status</label><select data-k="status">${OST.map(x=>`<option ${x===o.status?'selected':''}>${x}</option>`).join('')}</select></div>
+   <div><label>Price ($)</label><input data-k="quote" type="number" min="0" step="0.01" value="${o.quote??''}" placeholder="${o.estimate??''}" style="width:110px"></div>
+   <div style="flex:1;min-width:200px"><label>Your note (private)</label><input data-k="owner_note" value="${esc(o.owner_note||'')}"></div>
+   <button class="btn p" data-save>Save</button></div>
+  <div class="row" style="margin-top:8px"><button class="btn" data-quote>Email the price</button><button class="btn" data-done>Email: translation ready</button>
+   ${files.length&&!o.files_deleted_at?'<button class="btn" data-del>Delete files</button>':''}<span class="small" data-msg></span></div></div>`;
+}
+function wireOrder(el,o){
+  const msg=t=>el.querySelector('[data-msg]').textContent=t, code=o.id.slice(0,8).toUpperCase(), first=(o.name||'').split(' ')[0];
+  el.querySelectorAll('[data-open]').forEach(b=>b.onclick=async()=>{const {data,error}=await sb.storage.from('orders').createSignedUrl(b.dataset.open,300);
+    if(error)return msg(error.message);window.open(data.signedUrl,'_blank','noopener')});
+  el.querySelector('[data-save]').onclick=async()=>{const v=k=>el.querySelector(`[data-k="${k}"]`).value;
+    const {error}=await sb.from('orders').update({status:v('status'),quote:v('quote')===''?null:+v('quote'),owner_note:v('owner_note')||null}).eq('id',o.id);
+    msg(error?error.message:'Saved.');if(!error){Object.assign(o,{status:v('status')});}};
+  const mail=(subj,body)=>location.href=`mailto:${encodeURIComponent(o.email)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+  el.querySelector('[data-quote]').onclick=()=>{const p=el.querySelector('[data-k="quote"]').value||o.estimate;
+    mail(`Your translation price - order #${code}`,`Hello ${first},\n\nThank you for your order with Ezana Solutions. We have reviewed your documents.\n\nOrder #${code}\nService: ${o.service}${o.qty?'\nPages / words: '+o.qty:''}${o.rush?'\nRush delivery: yes':''}\nPrice: ${usd(p)}\n\nYou will receive a separate secure invoice from Bluevine (our bank) for this amount. You can pay by card, bank transfer, Apple Pay or Google Pay. We start the translation as soon as it is paid.\n\nIf anything looks wrong, just reply to this email.\n\nEzana Solutions LLC\nhello@ezanatech.com`)};
+  el.querySelector('[data-done]').onclick=()=>mail(`Your translation is ready - order #${code}`,`Hello ${first},\n\nYour translation for order #${code} is attached as a PDF.\n\nPlease check every name and date against your passport. If anything needs a fix, reply within 7 days and we will correct it for free.\n\nWe delete your uploaded documents 90 days after delivery, or sooner if you ask.\n\nThank you for choosing Ezana Solutions.\n\nEzana Solutions LLC\nhello@ezanatech.com`);
+  const d=el.querySelector('[data-del]'); if(d) d.onclick=async()=>{if(!confirm(`Delete the ${o.files.length} uploaded file(s) for order #${code}? This cannot be undone.`))return;
+    const {error}=await sb.storage.from('orders').remove(o.files); if(error)return msg(error.message);
+    const r=await sb.from('orders').update({files_deleted_at:new Date().toISOString()}).eq('id',o.id); msg(r.error?r.error.message:'Files deleted.'); if(!r.error) ordersView()};
 }
 
 boot();
