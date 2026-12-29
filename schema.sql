@@ -183,3 +183,10 @@ alter table public.takes add column if not exists qc_flags text[] not null defau
 alter table public.takes add column if not exists asr_cer real;           -- speech-recognition word check (Mac sync script)
 alter table public.takes add column if not exists asr_text text;
 alter table public.takes add column if not exists client_id text;         -- device id of the take, so retried uploads never duplicate
+
+-- 7. Server-side key (Mac backup/sync, engine/studio/studio_sync.py). Never used in browsers.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.members, public.items, public.assignments, public.takes,
+  public.answers, public.consents, public.rates to service_role;
+grant usage, select on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
