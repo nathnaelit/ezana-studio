@@ -476,6 +476,11 @@ async function ordersView(){
   $('#of').onchange=e=>{S.ofilter=e.target.value;ordersView()};
   app.querySelectorAll('[data-oid]').forEach(el=>wireOrder(el,(data||[]).find(o=>o.id===el.dataset.oid)));
 }
+function autoDel(o){if(o.files_deleted_at||!(o.files||[]).length)return'';const day=86400000;let d;
+  if(o.status==='delivered')d=new Date(new Date(o.delivered_at||o.closed_at||o.created_at).getTime()+90*day);
+  else if(['new','quoted','cancelled'].includes(o.status))d=new Date(new Date(o.closed_at||o.created_at).getTime()+30*day);
+  else return '<span class="mute small">(kept while the order is open) </span>';
+  return `<span class="mute small">(auto-delete ${d.toLocaleDateString()}) </span>`}
 function orderCard(o){
   const code=o.id.slice(0,8).toUpperCase(),files=o.files||[];
   const row=(k,v)=>v?`<div><span class="mute small">${k}</span><br>${esc(String(v))}</div>`:'';
@@ -485,7 +490,7 @@ function orderCard(o){
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
    ${row('Service',o.service)}${row('Direction',o.direction)}${row('Used for',o.used_for)}${row('Pages / words',o.qty)}${row('Needed by',o.needed_by)}${row('Rush',o.rush?'Yes':'')}${row('Website estimate',usd(o.estimate))}</div>
   ${row('Documents',o.docs)}${row('Customer note',o.note)}
-  <div style="margin-top:10px"><b class="small">Files</b> ${o.files_deleted_at?`<span class="mute small">deleted ${new Date(o.files_deleted_at).toLocaleDateString()}</span>`:
+  <div style="margin-top:10px"><b class="small">Files</b> ${autoDel(o)}${o.files_deleted_at?`<span class="mute small">deleted ${new Date(o.files_deleted_at).toLocaleDateString()}</span>`:
     files.length?files.map((p,i)=>`<button class="btn" data-open="${esc(p)}">Open ${i+1}: ${esc(p.split('/').pop().replace(/^\d+-/,''))}</button>`).join(' '):'<span class="mute small">none uploaded</span>'}</div>
   <div class="row" style="margin-top:12px;align-items:flex-end">
    <div><label>Status</label><select data-k="status">${OST.map(x=>`<option ${x===o.status?'selected':''}>${x}</option>`).join('')}</select></div>
