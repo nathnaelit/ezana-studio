@@ -119,7 +119,7 @@ async function load(){
       if(error||!data) break; all=all.concat(data); if(data.length<1000) break; from+=1000;}
     S.items[set]=all;
   }
-  await loadMine(); render();
+  await loadMine(); render(); uploader();
 }
 async function loadMine(){
   const em=S.user.email.toLowerCase();
@@ -135,9 +135,9 @@ function setStats(set){const its=S.items[set]||[];let d=0,ok=0,redo=0;for(const 
 function render(){
   const tabs=[['home','My work']];
   if(S.owner) tabs.push(['team','Team'],['sets','Work sets'],['review','Review'],['export','Export']);
-  nav.innerHTML=tabs.map(([k,l])=>`<button data-v="${k}" class="${S.view===k?'on':''}">${l}</button>`).join('')+`<button id="so" title="${esc(S.user.email)}">Sign out</button>`;
+  nav.innerHTML=tabs.map(([k,l])=>`<button data-v="${k}" class="${S.view===k?'on':''}">${l}</button>`).join('')+`<span id="upq"></span><button id="so" title="${esc(S.user.email)}">Sign out</button>`;
   nav.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render()});$('#so').onclick=()=>sb.auth.signOut();
-  ({home,team,sets:setsView,review,export:exportView}[S.view]||home)();
+  badge();({home,team,sets:setsView,review,export:exportView}[S.view]||home)();
 }
 function home(){
   const me=S.me;
@@ -209,12 +209,12 @@ function recorder(set,its,i){
     <div class="row"><button class="btn" id="prev" ${i?'':'disabled'}>◀ Back</button><button class="btn rec" id="rec" ${canWork()&&x?.status!=='ok'?'':'disabled'}>● Record</button>
     <button class="btn" id="play" ${x&&!x.skipped?'':'disabled'}>▶ Play</button><button class="btn p" id="next">Next ▶</button>
     <button class="btn sm" id="skip" ${canWork()&&x?.status!=='ok'?'':'disabled'}>Can't read this one — skip</button></div>
-    <p class="small mute" id="st">${x?(x.skipped?'Skipped.':x.status==='ok'?'Accepted ✓':'Saved ✓ ('+(x.seconds||0).toFixed(1)+' s)'):'Not recorded yet. Press Record, read the sentence, then press Stop.'}</p></div>
+    <p class="small mute" id="st" data-item="${esc(it.id)}">${x?(x.skipped?'Skipped.':x.status==='ok'?'Accepted ✓':x.pending?'Saved on this device ✓ · uploading…':'Uploaded ✓ ('+(x.seconds||0).toFixed(1)+' s)')+(x.qc_flags?.length?' · <span class="err">check: '+esc(x.qc_flags.join(', '))+'</span>':''):'Not recorded yet. Press Record, read the sentence, then press Stop.'}</p></div>
     <details class="card"><summary><b>Tips</b></summary><ul class="small"><li>Same quiet room, same microphone and same distance every session.</li><li>Leave half a second of silence before and after the sentence.</li><li>Read calmly and clearly, at your normal speed. Read numbers and names as written.</li><li>Stumbled or a noise happened? Press Record again: the new take replaces the old one.</li><li>A sentence with a typo or a word split in two? Skip it.</li></ul></details>
     <div class="card"><h3>All sentences</h3>${sideList(its,i)}</div>`;
     $('#bk').onclick=()=>{stopMic();render()};$('#prev').onclick=()=>{i--;draw()};$('#next').onclick=()=>{if(i<its.length-1){i++;draw()}else{stopMic();render()}};
     bindList(k=>{i=k;draw()});
-    $('#play').onclick=async()=>{const {data,error}=await sb.storage.from('takes').download(x.path);if(error)return alert(error.message);new Audio(URL.createObjectURL(data)).play()};
+    $('#play').onclick=()=>playTake(it);
     $('#skip').onclick=()=>saveTake(it,null,true).then(()=>{if(i<its.length-1)i++;draw()});
     $('#rec').onclick=async()=>{
       if(!recording){try{const m=await getMic();if(m.ctx.state==='suspended')await m.ctx.resume();m.onlevel=v=>{const e=$('#lvl');if(e){e.style.width=Math.min(100,v*140)+'%';e.style.opacity=.85}};
@@ -225,23 +225,59 @@ function recorder(set,its,i){
       const secs=n/m.rate;let peak=0;for(let k=0;k<x2.length;k+=4)peak=Math.max(peak,Math.abs(x2[k]));
       if(secs<0.8){$('#st').innerHTML='<span class="err">Too short. Try again.</span>';return}
       if(peak<0.02){$('#st').innerHTML='<span class="err">Almost no sound was recorded. Check the microphone and try again.</span>';return}
-      if(peak<0.12&&!confirm('This take is very quiet (loudest point '+Math.round(peak*100)+'% of full volume; aim for 30–70%).\n\nTo fix: move closer to the microphone (a hand-width to 20 cm), or raise the input volume (Mac: System Settings → Sound → Input → Input volume about 75%).\n\nPress Cancel to record again, or OK to keep this take anyway.')){$('#st').innerHTML='<span class="err">Not saved. Adjust the volume and record again.</span>';return}
+      const q=quality(x2,m.rate,it.payload.text,K===KIND.voice);
+      if(q.problems.length&&!confirm('Check this take:\n\n• '+q.problems.join('\n• ')+'\n\nPress Cancel to record again, or OK to keep it anyway.')){$('#st').innerHTML='<span class="err">Not saved. Fix the problem above and record again.</span>';return}
       const outRate=K.rate===48000?m.rate:K.rate,y=await resample(x2,m.rate,outRate),blob=wav(y,outRate);
-      $('#st').textContent='Saving…';$('#rec').disabled=true;
-      const ok=await saveTake(it,{blob,secs,peak,rate:outRate},false);
-      if(ok){if(peak>0.98)alert('That take was very loud and may be distorted. Consider recording it again a little further from the microphone.');if(i<its.length-1)i++;}
+      const ok=await saveTake(it,{blob,secs,peak,rate:outRate,qc:q},false);
+      if(ok&&i<its.length-1)i++;
       draw()};
   };
   draw();
 }
 function stopMic(){if(mic){mic.stream.getTracks().forEach(t=>t.stop());mic.ctx.close();mic=null}}
+// ---------- device-first saving: every take goes into this browser's storage first, then uploads ----------
+const QDB=new Promise((res,rej)=>{const r=indexedDB.open('ezana-studio',1);r.onupgradeneeded=()=>r.result.createObjectStore('queue',{keyPath:'item_id'});r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+async function qdo(mode,fn){const db=await QDB;return new Promise((res,rej)=>{const t=db.transaction('queue',mode),st=t.objectStore('queue'),r=fn(st);t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)})}
+const qPut=e=>qdo('readwrite',st=>st.put(e)),qDel=k=>qdo('readwrite',st=>st.delete(k)),qAll=()=>qdo('readonly',st=>st.getAll()),qGet=k=>qdo('readonly',st=>st.get(k));
+let upBusy=false,upTimer=null;
+async function badge(){const n=(await qAll()).filter(e=>e.email===S.me?.email).length,b=$('#upq');if(!b)return;
+  b.textContent=n?(navigator.onLine?`⬆ ${n} uploading…`:`● Offline: ${n} saved on this device`):'';b.className='pill '+(n?(navigator.onLine?'new':'redo'):'');}
+async function uploader(){if(upBusy)return;upBusy=true;clearTimeout(upTimer);
+  try{for(const e of (await qAll()).filter(e=>e.email===S.me.email)){
+      if(!navigator.onLine)break;
+      if(e.blob){const {error}=await sb.storage.from('takes').upload(e.path,e.blob,{upsert:true,contentType:'audio/wav'});if(error)throw error}
+      const {data,error}=await sb.from('takes').upsert(e.row).select().single();if(error)throw error;
+      const cur=await qGet(e.item_id);if(cur&&cur.row.client_id===e.row.client_id)await qDel(e.item_id);   // a newer take may have replaced it meanwhile
+      S.takes[e.item_id]=data;const st=$('#st');if(st&&st.dataset.item===e.item_id)st.textContent='Uploaded ✓';}
+  }catch(err){console.warn('upload will retry',err);upTimer=setTimeout(uploader,20000)}
+  upBusy=false;badge()}
+addEventListener('online',()=>{badge();uploader()});addEventListener('offline',badge);
+addEventListener('beforeunload',e=>{if($('#upq')?.textContent){e.preventDefault();e.returnValue=''}});
 async function saveTake(it,rec,skipped){
-  const path=`${S.user.id}/${it.set_name}/${it.id.split(':').pop()}.wav`;
-  if(rec){const {error}=await sb.storage.from('takes').upload(path,rec.blob,{upsert:true,contentType:'audio/wav'});
-    if(error){alert('Could not save the recording: '+error.message+'\nCheck your internet connection and try again.');return false}}
-  const row={item_id:it.id,email:S.me.email,path:rec?path:null,seconds:rec?.secs??null,peak:rec?.peak??null,sample_rate:rec?.rate??null,skipped,status:'new',updated_at:new Date().toISOString()};
-  const {data,error}=await sb.from('takes').upsert(row).select().single();
-  if(error){alert('Could not save: '+error.message);return false}S.takes[it.id]=data;return true}
+  const path=`${S.user.id}/${it.set_name}/${it.id.split(':').pop()}.wav`,q=rec?.qc||{};
+  const row={item_id:it.id,email:S.me.email,path:rec?path:null,seconds:rec?.secs??null,peak:rec?.peak??null,sample_rate:rec?.rate??null,skipped,status:'new',
+    snr_db:q.snr??null,clip_pct:q.clip??null,sec_per_char:q.spc??null,qc_flags:q.flags||[],client_id:Date.now()+'-'+Math.random().toString(36).slice(2,8),updated_at:new Date().toISOString()};
+  try{await qPut({item_id:it.id,email:S.me.email,path,blob:rec?.blob||null,row})}
+  catch(err){alert('This browser could not save the take ('+err.message+'). Try again, or use Chrome.');return false}
+  S.takes[it.id]={...row,pending:true};badge();uploader();return true}
+async function playTake(it){const e=await qGet(it.id);if(e?.blob)return new Audio(URL.createObjectURL(e.blob)).play();
+  const x=S.takes[it.id];const {data,error}=await sb.storage.from('takes').download(x.path);if(error)return alert(error.message);new Audio(URL.createObjectURL(data)).play()}
+
+// ---------- automatic quality checks (run on the device, saved with the take) ----------
+function quality(x,rate,text,forVoice){
+  const hop=Math.round(rate*0.02),n=Math.floor(x.length/hop),db=new Float32Array(n);let clip=0;
+  for(let f=0;f<n;f++){let s2=0;for(let k=f*hop;k<(f+1)*hop;k++){const v=x[k];s2+=v*v;if(v>0.99||v<-0.99)clip++}db[f]=10*Math.log10(s2/hop+1e-12)}
+  const srt=[...db].sort((a,b)=>a-b),pct=p=>srt[Math.min(n-1,Math.floor(p*n))];
+  const snr=pct(0.90)-pct(0.03),clipPct=100*clip/x.length;   // voice level vs the quietest 3% (the pauses)
+  const letters=(String(text||'').match(/[\u1200-\u137F]/g)||[]).length||1,spc=(x.length/rate)/letters;
+  let peak=0;for(let k=0;k<x.length;k+=2)peak=Math.max(peak,Math.abs(x[k]));
+  const flags=[],problems=[];
+  if(peak<0.12){flags.push('quiet');problems.push('Very quiet (loudest point '+Math.round(peak*100)+'%; aim for 30–70%). Move closer, or raise the input volume: Mac System Settings → Sound → Input → about 75%.')}
+  if(clipPct>0.05){flags.push('clipped');problems.push('Too loud: the sound is distorted ("clipped"). Move a little further from the microphone or lower the input volume.')}
+  if(snr<(forVoice?30:20)){flags.push('noisy');problems.push('The background is noisy compared with your voice ('+Math.round(snr)+' dB; aim for '+(forVoice?35:25)+'+). Turn off fans/AC, close the door, or move closer.')}
+  if(spc<0.08){flags.push('fast');problems.push('Very fast for this sentence, or part of it may be missing. Read the whole sentence at a normal speed.')}
+  if(spc>(forVoice?0.55:0.7)){flags.push('slow');problems.push('Very long for this sentence: long pauses or extra talking. Read only the sentence, then press Stop.')}
+  return{snr:Math.round(snr*10)/10,clip:Math.round(clipPct*1000)/1000,spc:Math.round(spc*1000)/1000,flags,problems}}
 
 // text tasks: translate / pair / check / geez -------------------------------------------------
 function textTask(set,its,i){
@@ -365,17 +401,17 @@ async function review(){
   const setNames=[...new Set((sets||[]).map(s=>s.set_name))].sort();
   app.innerHTML=`<h1>Review</h1><div class="card row"><div style="flex:1"><label for="rs">Work set</label><select id="rs">${setNames.map(s=>`<option>${esc(s)}</option>`).join('')}</select></div>
    <div style="flex:1"><label for="rm">Person</label><select id="rm">${(ms||[]).map(m=>`<option value="${esc(m.email)}">${esc(m.full_name||m.email)} ${esc(m.code||'')}</option>`).join('')}</select></div>
-   <div style="flex:1"><label for="rf">Show</label><select id="rf"><option value="new">Waiting for review</option><option value="all">Everything</option><option value="redo">Sent back</option><option value="ok">Accepted</option></select></div>
+   <div style="flex:1"><label for="rf">Show</label><select id="rf"><option value="new">Waiting for review</option><option value="all">Everything</option><option value="redo">Sent back</option><option value="ok">Accepted</option><option value="flag">Flagged by checks</option></select></div>
    <div><label>&nbsp;</label><button class="btn p" id="rgo">Show</button></div></div><div id="rl"></div>`;
   $('#rgo').onclick=async()=>{const set=$('#rs').value,em=$('#rm').value,f=$('#rf').value;
     const {data:its}=await sb.from('items').select('id,kind,payload').eq('set_name',set).order('sort');if(!its?.length)return;
     const rec=its[0].kind==='voice'||its[0].kind==='read',tbl=rec?'takes':'answers';
     const {data:rows}=await sb.from(tbl).select('*').eq('email',em).like('item_id',set+':%');
     const by=Object.fromEntries((rows||[]).map(r=>[r.item_id,r]));
-    const list=its.filter(it=>by[it.id]&&(f==='all'||by[it.id].status===f));
+    const list=its.filter(it=>by[it.id]&&(f==='all'||(f==='flag'?(by[it.id].qc_flags||[]).length||(by[it.id].asr_cer??0)>0.25:by[it.id].status===f)));
     $('#rl').innerHTML=`<div class="card"><div class="row" style="justify-content:space-between"><b>${list.length} items</b>${f==='new'&&list.length?'<button class="btn ok sm" id="allok">Accept all shown</button>':''}</div>
      <table><tbody>${list.map(it=>{const r=by[it.id],p=it.payload;return `<tr data-id="${esc(it.id)}"><td style="width:46%"><span class="am">${esc(p.text||p.en||p.ref)}</span>${p.am&&!rec?`<br><span class="am mute">${esc(p.am)}</span>`:''}</td>
-      <td>${rec?(r.skipped?'<span class="pill">skipped</span>':`<button class="btn sm" data-pl="${esc(r.path)}">▶</button> <span class="small mute">${(r.seconds||0).toFixed(1)} s · peak ${(r.peak||0).toFixed(2)}</span>`):`<span class="am">${esc(JSON.stringify(r.value))}</span>`}</td>
+      <td>${rec?(r.skipped?'<span class="pill">skipped</span>':`<button class="btn sm" data-pl="${esc(r.path)}">▶</button> <span class="small mute">${(r.seconds||0).toFixed(1)} s · peak ${(r.peak||0).toFixed(2)}${r.snr_db!=null?' · noise gap '+Math.round(r.snr_db)+' dB':''}${r.asr_cer!=null?' · word check '+Math.round(100-r.asr_cer*100)+'%':''}</span>${(r.qc_flags||[]).length?' <span class="pill redo">'+esc(r.qc_flags.join(', '))+'</span>':''}${r.asr_text?'<br><span class="small mute am">heard: '+esc(r.asr_text)+'</span>':''}`):`<span class="am">${esc(JSON.stringify(r.value))}</span>`}</td>
       <td><span class="pill ${r.status}">${r.status}</span></td><td><button class="btn ok sm" data-st="ok">OK</button> <button class="btn sm" data-st="redo">Redo</button></td></tr>`}).join('')}</tbody></table></div>`;
     $('#rl').querySelectorAll('[data-pl]').forEach(b=>b.onclick=async()=>{const {data}=await sb.storage.from('takes').download(b.dataset.pl);if(data)new Audio(URL.createObjectURL(data)).play()});
     $('#rl').querySelectorAll('tr[data-id]').forEach(tr=>tr.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{const st=b.dataset.st;let note='';

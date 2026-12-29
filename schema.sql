@@ -174,3 +174,12 @@ insert into public.members(email, full_name, code, roles, paperwork_ok)
   on conflict (email) do update set roles = excluded.roles, paperwork_ok = true, active = true;
 
 insert into public.assignments(email, set_name) values ('nathnaelit@gmail.com', 'voice-owner-v1') on conflict do nothing;
+
+-- 6. Quality checks on recordings (added 2026-12-29) -----------------------------------------------
+alter table public.takes add column if not exists snr_db real;            -- voice level vs background, dB (device check)
+alter table public.takes add column if not exists clip_pct real;          -- % of samples at full scale (device check)
+alter table public.takes add column if not exists sec_per_char real;      -- seconds per Ge'ez letter (device check)
+alter table public.takes add column if not exists qc_flags text[] not null default '{}';
+alter table public.takes add column if not exists asr_cer real;           -- speech-recognition word check (Mac sync script)
+alter table public.takes add column if not exists asr_text text;
+alter table public.takes add column if not exists client_id text;         -- device id of the take, so retried uploads never duplicate
