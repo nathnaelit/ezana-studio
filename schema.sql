@@ -283,3 +283,43 @@ update public.answers set reviewed_at = updated_at where status in ('ok','redo',
 update public.rates set etb = 12            where kind = 'translate';
 update public.rates set etb = 4             where kind in ('check','pair');
 update public.rates set etb = 250.0 / 300   where kind = 'read';
+
+-- 11. Quality and anti-AI checks (2026-12-30) -------------------------------------------------------
+-- answers.flags: set only by the owner or the Mac's nightly checks (service key), e.g.
+--   {"mt_sim":0.91,"mt_engine":"google","trap_hit":true,"gold":0.22,"ai_suspect":true,"cleared":true}
+alter table public.answers add column if not exists flags jsonb not null default '{}'::jsonb;
+-- members.export_ok: the owner clears a contributor's work for datasets once they have passed a few rounds of checks.
+alter table public.members add column if not exists export_ok boolean not null default false;
+
+-- Contributors can write their own answers but never their flags or review date.
+create or replace function public.guard_review_fields() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(auth.role(), '') in ('authenticated', 'anon') and not is_owner() then
+    if tg_op = 'INSERT' then
+      new.reviewed_at := null;
+      if tg_table_name = 'answers' then new.flags := '{}'::jsonb; end if;
+    else
+      new.reviewed_at := old.reviewed_at;
+      if tg_table_name = 'answers' then new.flags := old.flags; end if;
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_review_fields on public.answers;
+create trigger guard_review_fields before insert or update on public.answers for each row execute function public.guard_review_fields();
+drop trigger if exists guard_review_fields on public.takes;
+create trigger guard_review_fields before insert or update on public.takes for each row execute function public.guard_review_fields();
+
+-- Known-answer and trap sentences: hidden from contributors (owner and the Mac's service key only).
+create table if not exists public.gold (
+  item_id     text primary key references public.items(id) on delete cascade,
+  kind        text not null check (kind in ('gold', 'trap')),
+  reference   text not null default '',      -- a good human translation (gold)
+  mt_typical  text not null default '',      -- the wrong, machine-style translation (trap)
+  note        text not null default '',
+  created_at  timestamptz not null default now()
+);
+alter table public.gold enable row level security;
+drop policy if exists g_own on public.gold; create policy g_own on public.gold for all using (is_owner()) with check (is_owner());
+grant select, insert, update, delete on public.gold to authenticated, service_role;
+revoke all on public.gold from anon;

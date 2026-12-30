@@ -22,6 +22,7 @@ begin
   insert into takes(item_id, email, path) values ('zz-ia', ea, ua||'/zz-ia.wav'), ('zz-ib', eb, ub||'/zz-ib.wav');
   insert into answers(item_id, email, value) values ('zz-ia', ea, '{"am":"x"}'), ('zz-ib', eb, '{"am":"y"}');
   insert into consents(email, kind, text) values (ea, 'test', 'a'), (eb, 'test', 'b');
+  insert into gold(item_id, kind, reference, mt_typical) values ('zz-ia', 'trap', 'secret answer', 'machine answer');
   insert into orders(id, name, email, service, consent) values (oid, 'ZZ Test', 'zz@example.invalid', 'test', true);
   begin
     insert into storage.objects(bucket_id, name) values ('takes', ua||'/zz-ia.wav'), ('takes', ub||'/zz-ib.wav'),
@@ -71,6 +72,14 @@ begin
   -- a write A SHOULD be able to do (proves the test isn't just blocking everything)
   begin insert into answers(item_id, email, value) values ('zz-ia2', ea, '{"am":"ok"}'); ok := true; exception when others then ok := false; rep := rep || ' ['||sqlerrm||']'; end;
   rep := rep || format(E'\n%s A CAN save own work on own assigned item', case when ok then 'PASS' else 'FAIL' end); if ok then pass:=pass+1; else fail:=fail+1; end if;
+  -- anti-AI checks (schema 11): hidden answers, flags and clearance stay out of A's reach
+  begin select count(*) into n from gold; ok := n = 0; exception when others then ok := true; n := -1; end;
+  rep := rep || format(E'\n%s A cannot see known-answer / trap sentences (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
+  update answers set flags = '{"cleared":true}', reviewed_at = now(), value = '{"am":"ok2"}' where item_id = 'zz-ia2' and email = ea;
+  select count(*) into n from answers where item_id = 'zz-ia2' and email = ea and flags = '{}'::jsonb and reviewed_at is null; ok := n = 1;
+  rep := rep || format(E'\n%s A cannot set own quality flags or review date (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
+  begin update members set export_ok = true where email = ea; get diagnostics n = row_count; ok := n = 0; exception when others then ok := true; end;
+  rep := rep || format(E'\n%s A cannot clear own work for datasets', case when ok then 'PASS' else 'FAIL' end); if ok then pass:=pass+1; else fail:=fail+1; end if;
 
   -- act as contributor B (no paperwork on file) --------------------------------------
   execute 'reset role';

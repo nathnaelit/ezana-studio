@@ -300,13 +300,42 @@ function quality(x,rate,text,forVoice){
   return{snr:Math.round(snr*10)/10,clip:Math.round(clipPct*1000)/1000,spc:Math.round(spc*1000)/1000,flags,problems}}
 
 // text tasks: translate / pair / check / geez -------------------------------------------------
+// ---------- typing checks: no pasting into answer boxes; time and typing recorded with each answer ----------
+// These are signals for the reviewer, not proof: they are shown on the Review screen next to each answer.
+function trackBox(sels){const m={t0:0,last:0,active:0,inputs:0,keys:0,blocked:0,big:0};
+  const tick=()=>{const now=Date.now();if(!m.t0)m.t0=now;if(m.last&&now-m.last<60000)m.active+=now-m.last;m.last=now};
+  const warn=()=>{const s=$('#st');if(s)s.innerHTML='<span class="err">Pasting is turned off here. Please type your own translation.</span>'};
+  for(const sel of sels){const el=$(sel);if(!el)continue;
+    const block=e=>{e.preventDefault();m.blocked++;warn()};
+    el.addEventListener('paste',block);el.addEventListener('drop',block);
+    el.addEventListener('beforeinput',e=>{const t=e.inputType||'';
+      if(/^insertFrom(Paste|Drop|Yank)/.test(t))return block(e);
+      if(t.startsWith('insert')||t.startsWith('delete')){tick();m.inputs++;if((e.data||'').length>12)m.big++}});
+    el.addEventListener('keydown',e=>{if(e.key&&e.key.length===1||e.key==='Backspace'){tick();m.keys++}})}
+  return {meta:chars=>({v:1,chars,active_s:Math.round(m.active/1000),total_s:m.t0?Math.round((Date.now()-m.t0)/1000):0,
+    inputs:m.inputs,keys:m.keys,paste_blocked:m.blocked,big_inserts:m.big})};
+}
+// Reviewer-facing warnings from those signals and from the Mac's nightly checks (answers.flags).
+function warnings(r){const w=[],m=r.value?.meta,f=r.flags||{};
+  if(m){const acts=Math.max(m.inputs,m.keys),cpm=m.active_s?m.chars/(m.active_s/60):Infinity;
+    if(m.paste_blocked)w.push(`tried to paste ×${m.paste_blocked}`);
+    if(m.chars>=25&&acts<m.chars*0.3)w.push('little typing');
+    if(m.chars>=25&&(m.total_s<6||cpm>300))w.push(`very fast (${m.total_s}s)`);
+    if(m.big_inserts)w.push(`text dropped in ×${m.big_inserts}`)}
+  if(f.mt_sim!=null&&f.mt_sim>=MT_FLAG)w.push(`${Math.round(f.mt_sim*100)}% same as ${f.mt_engine||'machine'} translation`);
+  if(f.trap_hit)w.push('trap sentence: machine-style answer');
+  if(f.gold!=null&&f.gold<0.35)w.push(`known-answer score ${Math.round(f.gold*100)}%`);
+  if(f.ai_suspect)w.push('marked as suspected AI');
+  return w}
+const MT_FLAG=0.75;
 function textTask(set,its,i){
   const kind=its[0].kind,K=KIND[kind];
   const draw=()=>{const it=its[i],p=it.payload,x=S.answers[it.id],v=x?.value||{};
     let body='';
     if(kind==='translate') body=`<div class="mute small">English</div><div class="en">${esc(p.en)}</div>${p.note?`<p class="small mute">${esc(p.note)}</p>`:''}
       <label for="am">Your Amharic translation</label><textarea id="am" class="am" style="font-size:20px">${esc(v.am||'')}</textarea>
-      <label class="chk small"><input type="checkbox" id="tl"> Type with Latin letters (selam → ሰላም)</label>`;
+      <label class="chk small"><input type="checkbox" id="tl"> Type with Latin letters (selam → ሰላም)</label>
+      <p class="small mute" style="margin:4px 0 0">Type it yourself: pasting is turned off, and typing time is saved with your answer for quality checks.</p>`;
     else if(kind==='geez') body=`<div class="mute small">${esc(p.ref||'')}${p.page?' · printed page '+esc(p.page):''}</div>
       ${p.img?`<p><a href="#" id="img">Open the page image</a></p>`:''}<div class="sentence et">${esc(p.text)}</div>`;
     else body=`<div class="mute small">English</div><div class="en">${esc(p.en)}</div><div class="mute small" style="margin-top:12px">Amharic</div><div class="sentence am" style="font-size:24px">${esc(p.am)}</div>`;
@@ -321,7 +350,7 @@ function textTask(set,its,i){
     <label for="nt">Note (optional)</label><input id="nt" value="${esc(v.note||'')}">
     <div class="row" style="margin-top:14px"><button class="btn" id="prev" ${i?'':'disabled'}>◀ Back</button><button class="btn p" id="save" ${canWork()&&x?.status!=='ok'?'':'disabled'}>Save & next ▶</button><span class="small mute" id="st">${x?(x.status==='ok'?'Accepted ✓':'Saved ✓'):''}</span></div></div>
     <div class="card"><h3>All items</h3>${sideList(its,i)}</div>`;
-    let verdict=v.verdict||null;
+    let verdict=v.verdict||null;const trk=trackBox(['#am','#fx']);
     $('#bk').onclick=()=>render();$('#prev').onclick=()=>{i--;draw()};bindList(k=>{i=k;draw()});
     app.querySelectorAll('[data-vd]').forEach(b=>b.onclick=()=>{verdict=b.dataset.vd;app.querySelectorAll('[data-vd]').forEach(c=>c.classList.remove('ok','y','rec'));
       b.classList.add(verdict==='ok'?'ok':verdict==='fix'?'y':'rec');$('#fixbox').classList.toggle('hidden',verdict!=='fix')});
@@ -335,6 +364,7 @@ function textTask(set,its,i){
       if(kind==='translate'){const am=$('#am').value.trim();if(!am)return $('#st').innerHTML='<span class="err">Type the translation first.</span>';
         if(/[a-zA-Z]{4,}/.test(am.replace(/COVID|CDC|[A-Z]{2,}/g,'')))if(!confirm('The translation has Latin letters in it. Save anyway?'))return;value={am}}
       else{if(!verdict)return $('#st').innerHTML='<span class="err">Choose one of the buttons first.</span>';value={verdict};if(verdict==='fix')value.fix=$('#fx').value.trim()}
+      const typed=value.am||value.fix||'';if(typed)value.meta=trk.meta(typed.length);
       const note=$('#nt').value.trim();if(note)value.note=note;
       const {data,error}=await sb.from('answers').upsert({item_id:it.id,email:S.me.email,value,status:'new',updated_at:new Date().toISOString()}).select().single();
       if(error)return $('#st').innerHTML='<span class="err">'+esc(error.message)+'</span>';S.answers[it.id]=data;if(i<its.length-1)i++;draw()};
@@ -376,17 +406,18 @@ async function team(){
   const [{data:ms},{data:as},{data:sets}]=await Promise.all([sb.from('members').select('*').order('created_at'),sb.from('assignments').select('*'),sb.from('items').select('set_name,kind')]);
   const setNames=[...new Set((sets||[]).map(s=>s.set_name))].sort();
   const asg=e=>(as||[]).filter(a=>a.email===e).map(a=>a.set_name);
-  app.innerHTML=`<h1>Team</h1><p class="mute">Only people on this list can sign in. Ticking <b>Paperwork on file</b> unlocks paid work. Store only names, emails and codes here: never ID, tax or bank numbers.</p>
+  app.innerHTML=`<h1>Team</h1><p class="mute">Only people on this list can sign in. Ticking <b>Paperwork on file</b> unlocks paid work; ticking <b>Datasets: cleared</b> lets their accepted work into training and licensed datasets (do it after a few clean rounds of checks). Store only names, emails and codes here: never ID, tax or bank numbers.</p>
   <div class="card"><h3>Add a person</h3><div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">
    <div><label for="ne">Email</label><input id="ne" type="email"></div><div><label for="nn">Full name</label><input id="nn"></div>
    <div><label for="nc">Code</label><input id="nc" placeholder="C-003"></div><div><label for="ncur">Paid in</label><select id="ncur"><option>USD</option><option>ETB</option></select></div></div>
    <label>Roles</label><div class="row">${ROLES.filter(r=>r!=='owner').map(r=>`<label class="chk"><input type="checkbox" class="nr" value="${r}">${r}</label>`).join('')}</div>
    <div class="row" style="margin-top:10px"><button class="btn p" id="add">Add to team</button><span id="am2" class="small"></span></div></div>
-  <div class="card" style="overflow:auto"><table><thead><tr><th>Person</th><th>Roles</th><th>Work sets</th><th>Paperwork</th><th>Active</th></tr></thead><tbody>
+  <div class="card" style="overflow:auto"><table><thead><tr><th>Person</th><th>Roles</th><th>Work sets</th><th>Paperwork</th><th title="Accepted work goes into datasets only after you clear the person">Datasets</th><th>Active</th></tr></thead><tbody>
   ${(ms||[]).map(m=>`<tr data-e="${esc(m.email)}"><td><b>${esc(m.full_name)}</b><br><span class="small mute">${esc(m.email)} · ${esc(m.code||'')} · ${m.pay_currency}${m.user_id?' · signed in ✓':''}</span></td>
    <td>${ROLES.map(r=>`<label class="chk small"><input type="checkbox" class="mr" value="${r}" ${m.roles.includes(r)?'checked':''} ${r==='owner'?'disabled':''}>${r}</label>`).join('')}</td>
    <td>${setNames.map(s=>`<label class="chk small"><input type="checkbox" class="ms" value="${esc(s)}" ${asg(m.email).includes(s)?'checked':''}>${esc(s)}</label>`).join('')||'<span class="mute small">No work sets yet</span>'}</td>
    <td><label class="chk"><input type="checkbox" class="mp" ${m.paperwork_ok?'checked':''} ${m.roles.includes('owner')?'disabled':''}> on file</label></td>
+   <td><label class="chk small"><input type="checkbox" class="mx" ${m.export_ok?'checked':''} ${m.roles.includes('owner')?'disabled':''}> cleared</label></td>
    <td><input type="checkbox" class="ma" ${m.active?'checked':''} ${m.roles.includes('owner')?'disabled':''} style="width:20px;min-height:20px"></td></tr>`).join('')}</tbody></table></div>`;
   $('#add').onclick=async()=>{const email=$('#ne').value.trim().toLowerCase();if(!/^\S+@\S+\.\S+$/.test(email))return $('#am2').innerHTML='<span class="err">Enter an email.</span>';
     const roles=[...app.querySelectorAll('.nr:checked')].map(c=>c.value);
@@ -395,6 +426,7 @@ async function team(){
   app.querySelectorAll('tr[data-e]').forEach(tr=>{const e=tr.dataset.e;
     tr.querySelectorAll('.mr').forEach(c=>c.onchange=async()=>{const roles=[...tr.querySelectorAll('.mr:checked')].map(x=>x.value);await sb.from('members').update({roles}).eq('email',e)});
     tr.querySelector('.mp').onchange=async ev=>{if(ev.target.checked&&!confirm('Confirm: the signed agreement AND the tax form for this person are filed in legal/?')){ev.target.checked=false;return}await sb.from('members').update({paperwork_ok:ev.target.checked}).eq('email',e)};
+    tr.querySelector('.mx').onchange=async ev=>{if(ev.target.checked&&!confirm('Clear this person\'s accepted work for datasets? Do this only after they have passed a few rounds of checks with no AI flags.')){ev.target.checked=false;return}await sb.from('members').update({export_ok:ev.target.checked}).eq('email',e)};
     tr.querySelector('.ma').onchange=async ev=>{await sb.from('members').update({active:ev.target.checked}).eq('email',e)};
     tr.querySelectorAll('.ms').forEach(c=>c.onchange=async()=>{if(c.checked)await sb.from('assignments').insert({email:e,set_name:c.value});else await sb.from('assignments').delete().eq('email',e).eq('set_name',c.value)})});
 }
@@ -421,25 +453,45 @@ async function review(){
   const setNames=[...new Set((sets||[]).map(s=>s.set_name))].sort();
   app.innerHTML=`<h1>Review</h1><div class="card row"><div style="flex:1"><label for="rs">Work set</label><select id="rs">${setNames.map(s=>`<option>${esc(s)}</option>`).join('')}</select></div>
    <div style="flex:1"><label for="rm">Person</label><select id="rm">${(ms||[]).map(m=>`<option value="${esc(m.email)}">${esc(m.full_name||m.email)} ${esc(m.code||'')}</option>`).join('')}</select></div>
-   <div style="flex:1"><label for="rf">Show</label><select id="rf"><option value="new">Waiting for review</option><option value="all">Everything</option><option value="redo">Sent back</option><option value="ok">Accepted</option><option value="flag">Flagged by checks</option></select></div>
+   <div style="flex:1"><label for="rf">Show</label><select id="rf"><option value="new">Waiting for review</option><option value="flag">Flagged by checks</option><option value="spot">Random spot-check (5% of accepted)</option><option value="all">Everything</option><option value="redo">Sent back</option><option value="ok">Accepted</option><option value="rejected">Rejected</option></select></div>
    <div><label>&nbsp;</label><button class="btn p" id="rgo">Show</button></div></div><div id="rl"></div>`;
   $('#rgo').onclick=async()=>{const set=$('#rs').value,em=$('#rm').value,f=$('#rf').value;
     const {data:its}=await sb.from('items').select('id,kind,payload').eq('set_name',set).order('sort');if(!its?.length)return;
     const rec=its[0].kind==='voice'||its[0].kind==='read',tbl=rec?'takes':'answers';
     const {data:rows}=await sb.from(tbl).select('*').eq('email',em).like('item_id',set+':%');
     const by=Object.fromEntries((rows||[]).map(r=>[r.item_id,r]));
-    const list=its.filter(it=>by[it.id]&&(f==='all'||(f==='flag'?(by[it.id].qc_flags||[]).length||(by[it.id].asr_cer??0)>0.25:by[it.id].status===f)));
-    $('#rl').innerHTML=`<div class="card"><div class="row" style="justify-content:space-between"><b>${list.length} items</b>${f==='new'&&list.length?'<button class="btn ok sm" id="allok">Accept all shown</button>':''}</div>
-     <table><tbody>${list.map(it=>{const r=by[it.id],p=it.payload;return `<tr data-id="${esc(it.id)}"><td style="width:46%"><span class="am">${esc(p.text||p.en||p.ref)}</span>${p.am&&!rec?`<br><span class="am mute">${esc(p.am)}</span>`:''}</td>
-      <td>${rec?(r.skipped?'<span class="pill">skipped</span>':`<button class="btn sm" data-pl="${esc(r.path)}">▶</button> <span class="small mute">${(r.seconds||0).toFixed(1)} s · peak ${(r.peak||0).toFixed(2)}${r.snr_db!=null?' · noise gap '+Math.round(r.snr_db)+' dB':''}${r.asr_cer!=null?' · word check '+Math.round(100-r.asr_cer*100)+'%':''}</span>${(r.qc_flags||[]).length?' <span class="pill redo">'+esc(r.qc_flags.join(', '))+'</span>':''}${r.asr_text?'<br><span class="small mute am">heard: '+esc(r.asr_text)+'</span>':''}`):`<span class="am">${esc(JSON.stringify(r.value))}</span>`}</td>
-      <td><span class="pill ${r.status}">${r.status}</span></td><td><button class="btn ok sm" data-st="ok">OK</button> <button class="btn sm" data-st="redo">Redo</button></td></tr>`}).join('')}</tbody></table></div>`;
+    const flagged=r=>rec?((r.qc_flags||[]).length||(r.asr_cer??0)>0.25):warnings(r).length>0&&!r.flags?.cleared;
+    let list=its.filter(it=>by[it.id]&&(f==='all'||f==='spot'||(f==='flag'?flagged(by[it.id]):by[it.id].status===f)));
+    if(f==='spot'){const ok=list.filter(it=>by[it.id].status==='ok');list=ok.sort(()=>Math.random()-0.5).slice(0,Math.max(5,Math.ceil(ok.length*0.05)))}
+    // summary for this person and set
+    const all=Object.values(by),nf=all.filter(flagged).length,metas=all.map(r=>r.value?.meta).filter(m=>m&&m.active_s>0);
+    const cpm=metas.length?metas.map(m=>m.chars/(m.active_s/60)).sort((a,b)=>a-b)[Math.floor(metas.length/2)]:null;
+    const shown=it=>{const r=by[it.id],v=r.value||{};if(rec)return '';
+      if(v.am)return `<span class="am">${esc(v.am)}</span>`;
+      return `<b>${esc(v.verdict||'')}</b>${v.fix?' → <span class="am">'+esc(v.fix)+'</span>':''}`};
+    const typing=m=>m?`<span class="small mute">typed in ${m.active_s}s active / ${m.total_s}s · ${Math.max(m.inputs,m.keys)} key presses for ${m.chars} letters</span>`:'';
+    $('#rl').innerHTML=`<div class="card"><div class="row" style="justify-content:space-between"><b>${list.length} items</b>
+      <span class="small mute">${all.length} saved · ${nf} flagged${cpm!=null?` · typical speed ${Math.round(cpm)} letters/min`:''}</span>
+      ${f==='new'&&list.length?'<button class="btn ok sm" id="allok">Accept all shown without flags</button>':''}</div>
+     <table><tbody>${list.map(it=>{const r=by[it.id],p=it.payload,w=rec?[]:warnings(r);return `<tr data-id="${esc(it.id)}"><td style="width:40%"><span class="am">${esc(p.text||p.en||p.ref)}</span>${p.am&&!rec?`<br><span class="am mute">${esc(p.am)}</span>`:''}</td>
+      <td>${rec?(r.skipped?'<span class="pill">skipped</span>':`<button class="btn sm" data-pl="${esc(r.path)}">▶</button> <span class="small mute">${(r.seconds||0).toFixed(1)} s · peak ${(r.peak||0).toFixed(2)}${r.snr_db!=null?' · noise gap '+Math.round(r.snr_db)+' dB':''}${r.asr_cer!=null?' · word check '+Math.round(100-r.asr_cer*100)+'%':''}</span>${(r.qc_flags||[]).length?' <span class="pill redo">'+esc(r.qc_flags.join(', '))+'</span>':''}${r.asr_text?'<br><span class="small mute am">heard: '+esc(r.asr_text)+'</span>':''}`)
+        :`${shown(it)}<br>${typing(r.value?.meta)}${w.length?'<br>'+w.map(x=>`<span class="pill ${r.flags?.cleared?'':'redo'}">⚠ ${esc(x)}</span>`).join(' ')+(r.flags?.cleared?' <span class="small mute">checked by you</span>':''):''}`}</td>
+      <td><span class="pill ${r.status}">${r.status}</span></td><td style="white-space:nowrap"><button class="btn ok sm" data-st="ok">OK</button> <button class="btn sm" data-st="redo">Redo</button>${rec?'':' <button class="btn sm" data-st="ai" title="Reject as machine translation or AI">🚩 AI</button>'}</td></tr>`}).join('')}</tbody></table></div>`;
     $('#rl').querySelectorAll('[data-pl]').forEach(b=>b.onclick=async()=>{const {data}=await sb.storage.from('takes').download(b.dataset.pl);if(data)new Audio(URL.createObjectURL(data)).play()});
-    $('#rl').querySelectorAll('tr[data-id]').forEach(tr=>tr.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{const st=b.dataset.st;let note='';
-      if(st==='redo'){note=prompt('What should they fix? (shown to them)')||'';}
-      const {error}=await sb.from(tbl).update({status:st,review_note:note,reviewed_at:new Date().toISOString()}).eq('item_id',tr.dataset.id).eq('email',em);if(error)return alert(error.message);
-      tr.querySelector('.pill').className='pill '+st;tr.querySelector('.pill').textContent=st}));
-    if($('#allok'))$('#allok').onclick=async()=>{if(!confirm('Accept all '+list.length+' shown items?'))return;
-      const {error}=await sb.from(tbl).update({status:'ok',reviewed_at:new Date().toISOString()}).eq('email',em).eq('status','new').like('item_id',set+':%');if(error)return alert(error.message);$('#rgo').click()};
+    $('#rl').querySelectorAll('tr[data-id]').forEach(tr=>tr.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{let st=b.dataset.st,note='';const r=by[tr.dataset.id];
+      const up={reviewed_at:new Date().toISOString()};
+      if(st==='redo'){note=prompt('What should they fix? (shown to them)')||''}
+      if(st==='ai'){if(!confirm('Reject this as machine translation or AI? It will not be paid and stays out of every dataset.'))return;
+        st='rejected';note='Rejected: looks like machine translation or AI. Please type your own translation.';up.flags={...(r.flags||{}),ai_suspect:true}}
+      if(st==='ok'&&!rec&&warnings(r).length)up.flags={...(r.flags||{}),cleared:true};
+      Object.assign(up,{status:st,review_note:note});
+      const {error}=await sb.from(tbl).update(up).eq('item_id',tr.dataset.id).eq('email',em);if(error)return alert(error.message);
+      Object.assign(r,up);tr.querySelector('.pill').className='pill '+st;tr.querySelector('.pill').textContent=st}));
+    if($('#allok'))$('#allok').onclick=async()=>{const ids=list.filter(it=>!flagged(by[it.id])).map(it=>it.id);
+      if(!ids.length)return alert('Every item shown has a flag: review them one by one.');
+      if(!confirm(`Accept ${ids.length} items with no flags? (${list.length-ids.length} flagged items are left for you to check.)`))return;
+      for(let k=0;k<ids.length;k+=100){const {error}=await sb.from(tbl).update({status:'ok',reviewed_at:new Date().toISOString()}).eq('email',em).eq('status','new').in('item_id',ids.slice(k,k+100));if(error)return alert(error.message)}
+      $('#rgo').click()};
   };
 }
 
@@ -465,7 +517,10 @@ async function exportView(){
     const {data:its}=await sb.from('items').select('id,kind,payload,source').eq('set_name',set).order('sort');if(!its?.length)return;
     const rec=its[0].kind==='voice'||its[0].kind==='read',enc=new TextEncoder();
     const {data:rows}=await sb.from(rec?'takes':'answers').select('*').eq('email',em).like('item_id',set+':%');
-    const by=Object.fromEntries((rows||[]).filter(r=>f==='ok'?r.status==='ok':r.status!=='redo'&&r.status!=='rejected').map(r=>[r.item_id,r]));
+    const unresolved=r=>!rec&&!r.flags?.cleared&&(r.flags?.ai_suspect||r.flags?.trap_hit||(r.flags?.mt_sim??0)>=MT_FLAG);
+    const by=Object.fromEntries((rows||[]).filter(r=>(f==='ok'?r.status==='ok':r.status!=='redo'&&r.status!=='rejected')&&!unresolved(r)).map(r=>[r.item_id,r]));
+    const {data:mm}=await sb.from('members').select('export_ok').eq('email',em).maybeSingle();
+    if(!mm?.export_ok&&!confirm('This person is not cleared for datasets yet (Team page). Download anyway for checking only?'))return;
     const files=[];
     if(rec){const lines=['speaker_code,sentence_id,sentence,file,seconds,peak,recorded_at,skipped'];let k=0;
       for(const it of its){const r=by[it.id];if(!r)continue;const sid=it.id.split(':').pop();let fn='';
