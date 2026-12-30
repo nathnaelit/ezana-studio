@@ -272,3 +272,14 @@ end $$;
 drop trigger if exists orders_dates on public.orders;
 create trigger orders_dates before update on public.orders for each row execute function public.orders_dates();
 select 'retention ready' as result, count(*) as orders from public.orders;
+
+-- 10. Pay in birr + review dates (2026-12-29) ---------------------------------------------------
+-- Monthly pay on "My work" counts accepted items by the month they were accepted (reviewed_at).
+alter table public.takes   add column if not exists reviewed_at timestamptz;
+alter table public.answers add column if not exists reviewed_at timestamptz;
+update public.takes   set reviewed_at = updated_at where status in ('ok','redo','rejected') and reviewed_at is null;
+update public.answers set reviewed_at = updated_at where status in ('ok','redo','rejected') and reviewed_at is null;
+-- Ethiopia rates (birr): 12 per accepted translation, 4 per check, 250 per 300 read sentences.
+update public.rates set etb = 12            where kind = 'translate';
+update public.rates set etb = 4             where kind in ('check','pair');
+update public.rates set etb = 250.0 / 300   where kind = 'read';

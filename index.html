@@ -140,21 +140,40 @@ function render(){
   nav.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{S.view=b.dataset.v;render()});$('#so').onclick=()=>sb.auth.signOut();
   badge();({home,orders:ordersView,team,sets:setsView,review,export:exportView}[S.view]||home)();
 }
+// ---------- pay (this month, in the contributor's own currency) ----------
+const money=(v,cur)=>cur==='ETB'?Math.round(v).toLocaleString('en-US')+' ብር':'$'+v.toFixed(2);
+function payData(){
+  const cur=S.me.pay_currency||'USD',col=cur.toLowerCase(),now=new Date(),ym=now.getFullYear()*12+now.getMonth();
+  const rows={};let month=0,all=0,waiting=0;
+  for(const set of S.sets) for(const it of (S.items[set]||[])){const x=doneOf(it);if(!x||x.skipped)continue;
+    if(x.status==='new'){waiting++;continue}
+    const rate=+(S.rates[it.kind]?.[col]||0); if(x.status!=='ok'||!rate)continue;
+    all+=rate; const d=new Date(x.reviewed_at||x.updated_at); if(d.getFullYear()*12+d.getMonth()!==ym)continue;
+    month+=rate; const r=rows[it.kind]||(rows[it.kind]={n:0,rate,amt:0}); r.n++; r.amt+=rate}
+  return {cur,month,all,waiting,rows,label:now.toLocaleString('en-US',{month:'long',year:'numeric'})};
+}
+function payCard(){
+  const p=payData(),rateTxt=(r,cur)=>r<1&&cur==='ETB'?money(r*300,cur)+' / 300':money(r,cur);
+  const rows=Object.entries(p.rows).map(([k,r])=>`<tr><td>${KIND[k]?.icon||''} ${esc(KIND[k]?.name||k)}</td><td>${r.n}</td><td>${rateTxt(r.rate,p.cur)}</td><td><b>${money(r.amt,p.cur)}</b></td></tr>`).join('');
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3>💰 My pay</h3><span class="pill">${esc(p.label)}</span></div>
+    <p class="mute small" style="margin:0">Earned this month for accepted work, at your agreed rates. Ezana Solutions confirms the final amount before paying.</p>
+    <p style="font-size:36px;font-weight:700;margin:8px 0 4px">${money(p.month,p.cur)}</p>
+    ${rows?`<table><thead><tr><th>Work</th><th>Accepted</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="small">Nothing accepted yet this month.</p>'}
+    <p class="small mute" style="margin:10px 0 0">${p.waiting?`${p.waiting} waiting to be checked (counted once accepted) · `:''}All time: ${money(p.all,p.cur)}</p></div>`;
+}
 function home(){
   const me=S.me;
   let h=`<h1>Selam, ${esc(me.full_name.split(' ')[0]||'')}</h1><p class="mute">${esc(me.code||'')} · ${me.roles.filter(r=>r!=='owner').map(r=>r[0].toUpperCase()+r.slice(1)).join(', ')||'Owner'}</p>`;
   if(!me.paperwork_ok&&!S.owner) h+=`<div class="warn"><b>Your paperwork isn't on file yet.</b> You can look around, but work can't be saved until Ezana Solutions has your signed agreement and tax form. You'll be told when it's ready.</div>`;
   if(!S.sets.length) h+=`<div class="card"><p>No work has been given to you yet. You'll see it here as soon as it is.</p></div>`;
+  if(S.sets.length&&me.roles.some(r=>r!=='owner')) h+=payCard();
   h+='<div class="grid">';
-  let pay=0;
   for(const set of S.sets){const s=setStats(set);if(!s.n)continue;const K=KIND[s.kind];
-    const rate=S.rates[s.kind]; if(rate&&me.pay_currency==='USD'&&rate.usd) pay+=s.ok*rate.usd;
     h+=`<div class="card"><div class="row" style="justify-content:space-between"><h3>${K.icon} ${K.name}</h3><span class="pill">${esc(set)}</span></div>
       <p class="mute small">${K.desc}</p><div class="bar"><i style="width:${(100*s.d/s.n).toFixed(1)}%"></i></div>
       <p class="small">${s.d} of ${s.n} done · ${s.ok} accepted${s.redo?` · <b class="err">${s.redo} to redo</b>`:''}</p>
       <button class="btn p" data-set="${esc(set)}">${s.d?'Continue':'Start'}</button></div>`}
   h+='</div>';
-  if(pay>0) h+=`<div class="card"><h3>Estimated pay so far</h3><p class="mute small">For accepted work, at your agreed rates. Final amounts are confirmed by Ezana Solutions.</p><p style="font-size:28px;font-weight:700">$${pay.toFixed(2)}</p></div>`;
   app.innerHTML=h; app.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>openSet(b.dataset.set));
 }
 
@@ -417,10 +436,10 @@ async function review(){
     $('#rl').querySelectorAll('[data-pl]').forEach(b=>b.onclick=async()=>{const {data}=await sb.storage.from('takes').download(b.dataset.pl);if(data)new Audio(URL.createObjectURL(data)).play()});
     $('#rl').querySelectorAll('tr[data-id]').forEach(tr=>tr.querySelectorAll('[data-st]').forEach(b=>b.onclick=async()=>{const st=b.dataset.st;let note='';
       if(st==='redo'){note=prompt('What should they fix? (shown to them)')||'';}
-      const {error}=await sb.from(tbl).update({status:st,review_note:note}).eq('item_id',tr.dataset.id).eq('email',em);if(error)return alert(error.message);
+      const {error}=await sb.from(tbl).update({status:st,review_note:note,reviewed_at:new Date().toISOString()}).eq('item_id',tr.dataset.id).eq('email',em);if(error)return alert(error.message);
       tr.querySelector('.pill').className='pill '+st;tr.querySelector('.pill').textContent=st}));
     if($('#allok'))$('#allok').onclick=async()=>{if(!confirm('Accept all '+list.length+' shown items?'))return;
-      const {error}=await sb.from(tbl).update({status:'ok'}).eq('email',em).eq('status','new').like('item_id',set+':%');if(error)return alert(error.message);$('#rgo').click()};
+      const {error}=await sb.from(tbl).update({status:'ok',reviewed_at:new Date().toISOString()}).eq('email',em).eq('status','new').like('item_id',set+':%');if(error)return alert(error.message);$('#rgo').click()};
   };
 }
 
