@@ -323,3 +323,48 @@ alter table public.gold enable row level security;
 drop policy if exists g_own on public.gold; create policy g_own on public.gold for all using (is_owner()) with check (is_owner());
 grant select, insert, update, delete on public.gold to authenticated, service_role;
 revoke all on public.gold from anon;
+
+-- 12. Pay levels and checker rules (2026-12-30) -------------------------------------------------------
+-- Level 1 Starter; Level 2 after 200 accepted translations at 90%+ accepted; Level 3 after 1,000 at 95%+.
+-- The owner promotes people on the Team page (members are owner-only, so nobody can raise their own level).
+alter table public.members add column if not exists pay_level smallint not null default 1;
+do $$ begin
+  alter table public.members add constraint members_pay_level check (pay_level between 1 and 3);
+exception when duplicate_object then null; end $$;
+
+-- Higher-level rates. Empty means "same as level 1".
+alter table public.rates add column if not exists usd_l2 numeric;
+alter table public.rates add column if not exists etb_l2 numeric;
+alter table public.rates add column if not exists usd_l3 numeric;
+alter table public.rates add column if not exists etb_l3 numeric;
+update public.rates set etb = 12, etb_l2 = 15, etb_l3 = 18 where kind = 'translate';
+update public.rates set etb = 4,  etb_l2 = 5,  etb_l3 = 6  where kind in ('check','pair');
+-- Reading: 300 birr per 300-sentence set at every level.
+update public.rates set unit = 'accepted sentence (300 = $15 / 300 birr)', etb = 1, etb_l2 = 1, etb_l3 = 1 where kind = 'read';
+
+-- Checkers must be level 2 or higher.
+create or replace function public.guard_member_level() returns trigger language plpgsql set search_path = public as $$
+begin
+  if 'checker' = any(new.roles) and not 'owner' = any(new.roles) and new.pay_level < 2 then
+    raise exception 'The checker role needs pay level 2 or higher (Team page: raise the level first).';
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_member_level on public.members;
+create trigger guard_member_level before insert or update on public.members for each row execute function public.guard_member_level();
+
+-- Nobody checks their own translation: check/pair items carry the translator's code in payload.by_code.
+create or replace function public.guard_own_check() returns trigger language plpgsql security definer set search_path = public as $$
+declare k text; bc text; mine text;
+begin
+  select i.kind, i.payload->>'by_code' into k, bc from items i where i.id = new.item_id;
+  if k in ('check','pair') and coalesce(bc, '') <> '' then
+    select code into mine from members where email = new.email;
+    if mine is not null and lower(mine) = lower(bc) then
+      raise exception 'You cannot check your own translation.';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_own_check on public.answers;
+create trigger guard_own_check before insert or update on public.answers for each row execute function public.guard_own_check();

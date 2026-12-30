@@ -141,24 +141,34 @@ function render(){
   badge();({home,orders:ordersView,team,sets:setsView,review,export:exportView}[S.view]||home)();
 }
 // ---------- pay (this month, in the contributor's own currency) ----------
+const LEVEL=['','Starter','Level 2','Level 3'];
+// Level rules (the owner promotes on the Team page): L2 = 200 accepted translations at 90%+; L3 = 1,000 at 95%+.
+const NEXT={1:{n:200,pct:90},2:{n:1000,pct:95}};
+function rateFor(kind,col,lvl){const r=S.rates[kind];if(!r)return 0;
+  for(let l=lvl||1;l>=2;l--){const v=r[col+'_l'+l];if(v!=null)return +v}return +(r[col]||0)}
+function trStats(list){let ok=0,bad=0;for(const x of list){if(x.status==='ok')ok++;else if(x.status==='rejected'||x.status==='redo')bad++}
+  return {ok,pct:ok+bad?Math.round(100*ok/(ok+bad)):0}}
+function eligible(lvl,st){const t=NEXT[lvl];return !!t&&st.ok>=t.n&&st.pct>=t.pct}
 const money=(v,cur)=>cur==='ETB'?Math.round(v).toLocaleString('en-US')+' ብር':'$'+v.toFixed(2);
 function payData(){
   const cur=S.me.pay_currency||'USD',col=cur.toLowerCase(),now=new Date(),ym=now.getFullYear()*12+now.getMonth();
   const rows={};let month=0,all=0,waiting=0;
   for(const set of S.sets) for(const it of (S.items[set]||[])){const x=doneOf(it);if(!x||x.skipped)continue;
     if(x.status==='new'){waiting++;continue}
-    const rate=+(S.rates[it.kind]?.[col]||0); if(x.status!=='ok'||!rate)continue;
+    const rate=rateFor(it.kind,col,S.me.pay_level); if(x.status!=='ok'||!rate)continue;
     all+=rate; const d=new Date(x.reviewed_at||x.updated_at); if(d.getFullYear()*12+d.getMonth()!==ym)continue;
     month+=rate; const r=rows[it.kind]||(rows[it.kind]={n:0,rate,amt:0}); r.n++; r.amt+=rate}
-  return {cur,month,all,waiting,rows,label:now.toLocaleString('en-US',{month:'long',year:'numeric'})};
+  const tr=[];for(const set of S.sets)for(const it of (S.items[set]||[]))if(it.kind==='translate'&&S.answers[it.id])tr.push(S.answers[it.id]);
+  return {cur,month,all,waiting,rows,lvl:S.me.pay_level||1,tr:trStats(tr),hasTr:S.me.roles.includes('translator'),label:now.toLocaleString('en-US',{month:'long',year:'numeric'})};
 }
 function payCard(){
   const p=payData(),rateTxt=(r,cur)=>r<1&&cur==='ETB'?money(r*300,cur)+' / 300':money(r,cur);
   const rows=Object.entries(p.rows).map(([k,r])=>`<tr><td>${KIND[k]?.icon||''} ${esc(KIND[k]?.name||k)}</td><td>${r.n}</td><td>${rateTxt(r.rate,p.cur)}</td><td><b>${money(r.amt,p.cur)}</b></td></tr>`).join('');
-  return `<div class="card"><div class="row" style="justify-content:space-between"><h3>💰 My pay</h3><span class="pill">${esc(p.label)}</span></div>
+  return `<div class="card"><div class="row" style="justify-content:space-between"><h3>💰 My pay</h3><span><span class="pill">⭐ ${LEVEL[p.lvl]}</span> <span class="pill">${esc(p.label)}</span></span></div>
     <p class="mute small" style="margin:0">Earned this month for accepted work, at your agreed rates. Ezana Solutions confirms the final amount before paying.</p>
     <p style="font-size:36px;font-weight:700;margin:8px 0 4px">${money(p.month,p.cur)}</p>
     ${rows?`<table><thead><tr><th>Work</th><th>Accepted</th><th>Rate</th><th>Amount</th></tr></thead><tbody>${rows}</tbody></table>`:'<p class="small">Nothing accepted yet this month.</p>'}
+    ${p.hasTr&&NEXT[p.lvl]?(()=>{const t=NEXT[p.lvl],w=Math.min(100,100*p.tr.ok/t.n);return `<div style="margin-top:12px"><p class="small" style="margin:0 0 4px"><b>Next: ${LEVEL[p.lvl+1]}</b> (higher rates) — ${t.n.toLocaleString('en-US')} accepted translations with ${t.pct}%+ accepted. You have <b>${p.tr.ok.toLocaleString('en-US')}</b>${p.tr.ok?` at <b>${p.tr.pct}%</b>`:''}.</p><div class="bar"><i style="width:${w.toFixed(1)}%"></i></div>${eligible(p.lvl,p.tr)?'<p class="small" style="margin:4px 0 0;color:var(--g);font-weight:700">You have reached it ✓ Ezana Solutions will move you up at the next review.</p>':''}</div>`})():''}
     <p class="small mute" style="margin:10px 0 0">${p.waiting?`${p.waiting} waiting to be checked (counted once accepted) · `:''}All time: ${money(p.all,p.cur)}</p></div>`;
 }
 function home(){
@@ -403,7 +413,9 @@ function geez(s){let o="",i=0;while(i<s.length){let c=null,cl=0;for(const L of[2
 
 // ---------- owner: team ----------
 async function team(){
-  const [{data:ms},{data:as},{data:sets}]=await Promise.all([sb.from('members').select('*').order('created_at'),sb.from('assignments').select('*'),sb.from('items').select('set_name,kind')]);
+  const [{data:ms},{data:as},{data:sets},{data:trs}]=await Promise.all([sb.from('members').select('*').order('created_at'),sb.from('assignments').select('*'),sb.from('items').select('set_name,kind'),
+    sb.from('answers').select('email,status,items!inner(kind)').eq('items.kind','translate')]);
+  const stOf=e=>trStats((trs||[]).filter(x=>x.email===e));
   const setNames=[...new Set((sets||[]).map(s=>s.set_name))].sort();
   const asg=e=>(as||[]).filter(a=>a.email===e).map(a=>a.set_name);
   app.innerHTML=`<h1>Team</h1><p class="mute">Only people on this list can sign in. Ticking <b>Paperwork on file</b> unlocks paid work; ticking <b>Datasets: cleared</b> lets their accepted work into training and licensed datasets (do it after a few clean rounds of checks). Store only names, emails and codes here: never ID, tax or bank numbers.</p>
@@ -412,10 +424,11 @@ async function team(){
    <div><label for="nc">Code</label><input id="nc" placeholder="C-003"></div><div><label for="ncur">Paid in</label><select id="ncur"><option>USD</option><option>ETB</option></select></div></div>
    <label>Roles</label><div class="row">${ROLES.filter(r=>r!=='owner').map(r=>`<label class="chk"><input type="checkbox" class="nr" value="${r}">${r}</label>`).join('')}</div>
    <div class="row" style="margin-top:10px"><button class="btn p" id="add">Add to team</button><span id="am2" class="small"></span></div></div>
-  <div class="card" style="overflow:auto"><table><thead><tr><th>Person</th><th>Roles</th><th>Work sets</th><th>Paperwork</th><th title="Accepted work goes into datasets only after you clear the person">Datasets</th><th>Active</th></tr></thead><tbody>
+  <div class="card" style="overflow:auto"><table><thead><tr><th>Person</th><th>Roles</th><th>Work sets</th><th title="Starter → Level 2 after 200 accepted translations at 90%+; Level 3 after 1,000 at 95%+. Checkers must be Level 2+.">Pay level</th><th>Paperwork</th><th title="Accepted work goes into datasets only after you clear the person">Datasets</th><th>Active</th></tr></thead><tbody>
   ${(ms||[]).map(m=>`<tr data-e="${esc(m.email)}"><td><b>${esc(m.full_name)}</b><br><span class="small mute">${esc(m.email)} · ${esc(m.code||'')} · ${m.pay_currency}${m.user_id?' · signed in ✓':''}</span></td>
    <td>${ROLES.map(r=>`<label class="chk small"><input type="checkbox" class="mr" value="${r}" ${m.roles.includes(r)?'checked':''} ${r==='owner'?'disabled':''}>${r}</label>`).join('')}</td>
    <td>${setNames.map(s=>`<label class="chk small"><input type="checkbox" class="ms" value="${esc(s)}" ${asg(m.email).includes(s)?'checked':''}>${esc(s)}</label>`).join('')||'<span class="mute small">No work sets yet</span>'}</td>
+   <td>${m.roles.includes('owner')?'<span class="mute small">—</span>':(()=>{const st=stOf(m.email),l=m.pay_level||1;return `<select class="ml" style="min-width:110px">${[1,2,3].map(v=>`<option value="${v}" ${v===l?'selected':''}>${LEVEL[v]}</option>`).join('')}</select><br><span class="small mute">${st.ok} accepted · ${st.pct}%</span>${eligible(l,st)?`<br><span class="pill ok">ready for ${LEVEL[l+1]}</span>`:''}`})()}</td>
    <td><label class="chk"><input type="checkbox" class="mp" ${m.paperwork_ok?'checked':''} ${m.roles.includes('owner')?'disabled':''}> on file</label></td>
    <td><label class="chk small"><input type="checkbox" class="mx" ${m.export_ok?'checked':''} ${m.roles.includes('owner')?'disabled':''}> cleared</label></td>
    <td><input type="checkbox" class="ma" ${m.active?'checked':''} ${m.roles.includes('owner')?'disabled':''} style="width:20px;min-height:20px"></td></tr>`).join('')}</tbody></table></div>`;
@@ -424,7 +437,11 @@ async function team(){
     const {error}=await sb.from('members').insert({email,full_name:$('#nn').value.trim(),code:$('#nc').value.trim()||null,roles,pay_currency:$('#ncur').value});
     if(error)return $('#am2').innerHTML='<span class="err">'+esc(error.message)+'</span>';team()};
   app.querySelectorAll('tr[data-e]').forEach(tr=>{const e=tr.dataset.e;
-    tr.querySelectorAll('.mr').forEach(c=>c.onchange=async()=>{const roles=[...tr.querySelectorAll('.mr:checked')].map(x=>x.value);await sb.from('members').update({roles}).eq('email',e)});
+    tr.querySelectorAll('.mr').forEach(c=>c.onchange=async()=>{const roles=[...tr.querySelectorAll('.mr:checked')].map(x=>x.value);const {error}=await sb.from('members').update({roles}).eq('email',e);if(error){alert(error.message);c.checked=!c.checked}});
+    const ml=tr.querySelector('.ml');if(ml)ml.onchange=async()=>{const lvl=+ml.value,roles=[...tr.querySelectorAll('.mr:checked')].map(x=>x.value);
+      if(lvl<2&&roles.includes('checker')&&!confirm('Checkers must be Level 2 or higher. Remove the checker role and move this person to Starter?')){team();return}
+      const upd={pay_level:lvl};if(lvl<2&&roles.includes('checker'))upd.roles=roles.filter(r=>r!=='checker');
+      const {error}=await sb.from('members').update(upd).eq('email',e);if(error)alert(error.message);team()};
     tr.querySelector('.mp').onchange=async ev=>{if(ev.target.checked&&!confirm('Confirm: the signed agreement AND the tax form for this person are filed in legal/?')){ev.target.checked=false;return}await sb.from('members').update({paperwork_ok:ev.target.checked}).eq('email',e)};
     tr.querySelector('.mx').onchange=async ev=>{if(ev.target.checked&&!confirm('Clear this person\'s accepted work for datasets? Do this only after they have passed a few rounds of checks with no AI flags.')){ev.target.checked=false;return}await sb.from('members').update({export_ok:ev.target.checked}).eq('email',e)};
     tr.querySelector('.ma').onchange=async ev=>{await sb.from('members').update({active:ev.target.checked}).eq('email',e)};

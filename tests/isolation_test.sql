@@ -22,6 +22,11 @@ begin
   insert into takes(item_id, email, path) values ('zz-ia', ea, ua||'/zz-ia.wav'), ('zz-ib', eb, ub||'/zz-ib.wav');
   insert into answers(item_id, email, value) values ('zz-ia', ea, '{"am":"x"}'), ('zz-ib', eb, '{"am":"y"}');
   insert into consents(email, kind, text) values (ea, 'test', 'a'), (eb, 'test', 'b');
+  update members set code = 'ZZ-A' where email = ea;
+  update members set code = 'ZZ-B' where email = eb;
+  insert into items(id, kind, set_name, payload) values ('zz-ic', 'check', 'zz_test_A', '{"en":"c","am":"c","by_code":"ZZ-A"}');
+  begin update members set roles = '{reader,translator,checker}' where email = eb; ok := false; exception when others then ok := sqlerrm like '%checker role%'; end;
+  rep := rep || format(E'\n%s A Starter (level 1) cannot be given the checker role', case when ok then 'PASS' else 'FAIL' end); if ok then pass:=pass+1; else fail:=fail+1; end if;
   insert into gold(item_id, kind, reference, mt_typical) values ('zz-ia', 'trap', 'secret answer', 'machine answer');
   insert into orders(id, name, email, service, consent) values (oid, 'ZZ Test', 'zz@example.invalid', 'test', true);
   begin
@@ -38,7 +43,7 @@ begin
   select count(*) into n from members;                 ok := n = 1;  rep := rep || format(E'\n%s A sees only own member row (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
   select count(*) into n from members where email = eb; ok := n = 0; rep := rep || format(E'\n%s A cannot see B in members (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
   select count(*) into n from assignments where email <> ea; ok := n = 0; rep := rep || format(E'\n%s A cannot see others'' assignments (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
-  select count(*) into n from items where set_name like 'zz_test_%'; ok := n = 2; rep := rep || format(E'\n%s A sees only items in own set (%s of 3)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
+  select count(*) into n from items where set_name like 'zz_test_%'; ok := n = 3; rep := rep || format(E'\n%s A sees only items in own set (%s of 4)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
   select count(*) into n from items where set_name not like 'zz_test_%'; ok := n = 0; rep := rep || format(E'\n%s A sees no real items (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
   select count(*) into n from takes where email <> ea; ok := n = 0;   rep := rep || format(E'\n%s A cannot see others'' recordings (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
   select count(*) into n from answers where email <> ea; ok := n = 0; rep := rep || format(E'\n%s A cannot see others'' translations (%s)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
@@ -82,6 +87,13 @@ begin
   rep := rep || format(E'\n%s A cannot clear own work for datasets', case when ok then 'PASS' else 'FAIL' end); if ok then pass:=pass+1; else fail:=fail+1; end if;
 
   -- act as contributor B (no paperwork on file) --------------------------------------
+  update members set pay_level = 3 where email = ea; get diagnostics n = row_count;
+  select pay_level into ok from (select pay_level = 1 as pay_level from members where email = ea) q;
+  ok := ok and n = 0;
+  rep := rep || format(E'\n%s A cannot raise their own pay level (%s rows)', case when ok then 'PASS' else 'FAIL' end, n); if ok then pass:=pass+1; else fail:=fail+1; end if;
+  begin insert into answers(item_id, email, value) values ('zz-ic', ea, '{"verdict":"ok"}'); ok := false; exception when others then ok := sqlerrm like '%own translation%'; end;
+  rep := rep || format(E'\n%s A cannot check their own translation', case when ok then 'PASS' else 'FAIL' end); if ok then pass:=pass+1; else fail:=fail+1; end if;
+
   execute 'reset role';
   perform set_config('request.jwt.claims', json_build_object('sub', ub, 'email', eb, 'role', 'authenticated')::text, true);
   perform set_config('request.jwt.claim.sub', ub::text, true);
